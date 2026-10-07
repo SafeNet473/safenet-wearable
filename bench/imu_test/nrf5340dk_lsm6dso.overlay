@@ -1,0 +1,12 @@
+/ {
+  aliases {
+    imu0 = &lsm6dso_x_nRF5340;
+  };
+};
+
+&i2c1{
+  lsm6dso_x_nRF5340: lsm6dso@6a{
+    compatible = "st,lsm6dso";
+    reg = <0x6a>;
+  };
+};

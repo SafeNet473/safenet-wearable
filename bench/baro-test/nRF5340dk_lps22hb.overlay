@@ -1,0 +1,12 @@
+/{
+  aliases {
+    baro0 = &lps22hb_x_nRF5340;
+  };
+};
+
+&i2c1{
+  lps22hb_x_nRF5340: lps22hb@5c{
+    compatible = "st,lps22hb-press";
+    reg = <0x5c>;
+  };
+};
