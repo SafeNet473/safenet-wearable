@@ -1,0 +1,10 @@
+menu "SafeNet wearable"
+
+config SN_WEARABLE_ID
+	int "Wearable ID (64-254)"
+	range 64 254
+	default 64
+
+endmenu
+
+source "Kconfig.zephyr"

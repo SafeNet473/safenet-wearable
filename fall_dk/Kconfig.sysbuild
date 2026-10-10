@@ -1,0 +1,8 @@
+# nRF5340: the BLE controller runs on the network core (ipc_radio image).
+config NRF_DEFAULT_IPC_RADIO
+	default y
+
+config NETCORE_IPC_RADIO_BT_HCI_IPC
+	default y
+
+source "share/sysbuild/Kconfig"
