@@ -3,22 +3,37 @@
  * conn_cnt orders attach announcements at the root. The advertisement shows
  * N; the anchor that connects reports N in its ATTACH; on connect we bump to
  * N+1 so the next anchor reports a higher value. The counter is persisted so
- * a reboot never makes it go backwards. */
+ * a reboot never makes it go backwards.
+ *
+ * Alerts: a fall (fall_task.c) or Button 1 (SOS) bumps the persisted
+ * event_seq carried in the advertisement. An anchor only scans while not
+ * connected, so we drop the connection; the anchor rescans, sees the new
+ * event_seq, sends SN_T_ALERT to the root and reconnects. LED3 latches on
+ * for an alert; Button 2 clears it. */
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/drivers/hwinfo.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 #include <dk_buttons_and_leds.h>
 
 #include "safenet_proto.h"
+#include "fall_task.h"
+#include "event_log.h"
 
 LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 
-#define CONN_LED DK_LED1
+#define CONN_LED  DK_LED1
+#define ALERT_LED DK_LED3
+#define SOS_BTN   DK_BTN1_MSK
+#define CLEAR_BTN DK_BTN2_MSK
 
 static uint16_t conn_cnt;
+static uint16_t event_seq;
+static uint8_t event_kind;
+static struct bt_conn *cur_conn;
 
 static sn_adv_t adv_mfg = {
 	.company = sys_cpu_to_le16(SN_COMPANY_ID),
@@ -44,6 +59,9 @@ static int cnt_set(const char *name, size_t len, settings_read_cb read_cb, void 
 	if (strcmp(name, "conn_cnt") == 0 && len == sizeof(conn_cnt)) {
 		return read_cb(cb_arg, &conn_cnt, sizeof(conn_cnt)) < 0 ? -EIO : 0;
 	}
+	if (strcmp(name, "event_seq") == 0 && len == sizeof(event_seq)) {
+		return read_cb(cb_arg, &event_seq, sizeof(event_seq)) < 0 ? -EIO : 0;
+	}
 	return -ENOENT;
 }
 
@@ -57,12 +75,18 @@ static void save_work_handler(struct k_work *work)
 	if (err) {
 		LOG_ERR("save conn_cnt: %d", err);
 	}
+	err = settings_save_one("sn/event_seq", &event_seq, sizeof(event_seq));
+	if (err) {
+		LOG_ERR("save event_seq: %d", err);
+	}
 }
 static K_WORK_DEFINE(save_work, save_work_handler);
 
 static void adv_work_handler(struct k_work *work)
 {
 	adv_mfg.conn_cnt = sys_cpu_to_le16(conn_cnt);
+	adv_mfg.event_seq = sys_cpu_to_le16(event_seq);
+	adv_mfg.event_kind = event_kind;
 
 	int err = bt_le_adv_start(ADV_PARAM, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 
@@ -70,9 +94,66 @@ static void adv_work_handler(struct k_work *work)
 		LOG_ERR("adv start: %d", err);
 		return;
 	}
-	LOG_INF("advertising id=%d conn_cnt=%u", CONFIG_SN_WEARABLE_ID, conn_cnt);
+	LOG_INF("advertising id=%d conn_cnt=%u event_seq=%u", CONFIG_SN_WEARABLE_ID, conn_cnt,
+		event_seq);
 }
 static K_WORK_DEFINE(adv_work, adv_work_handler);
+
+/* ---- Alerts ------------------------------------------------------------- */
+
+static atomic_t pending_kind;
+
+/* Runs on the system work queue, like adv_work and save_work, so the
+ * counters are only touched from one thread. */
+static void alert_work_handler(struct k_work *work)
+{
+	uint8_t kind = (uint8_t)atomic_set(&pending_kind, SN_EVT_NONE);
+
+	if (kind == SN_EVT_NONE) {
+		return;
+	}
+	event_seq++;
+	event_kind = kind;
+	k_work_submit(&save_work);
+	dk_set_led_on(ALERT_LED);
+	LOG_WRN("ALERT %s event_seq=%u", kind == SN_EVT_FALL ? "FALL" : "SOS", event_seq);
+
+	if (cur_conn) {
+		/* recycled() re-advertises with the new event_seq. */
+		bt_conn_disconnect(cur_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	} else {
+		/* Restart advertising with the new event_seq (already on the
+		 * system work queue, so call the handler directly). */
+		bt_le_adv_stop();
+		adv_work_handler(NULL);
+	}
+}
+static K_WORK_DEFINE(alert_work, alert_work_handler);
+
+static void raise_alert(uint8_t kind)
+{
+	atomic_set(&pending_kind, kind);
+	k_work_submit(&alert_work);
+}
+
+/* Called from the fall detector thread. */
+static void on_fall(float score, float threshold)
+{
+	LOG_WRN("fall detected (score %.2f >= %.2f)", (double)score, (double)threshold);
+	raise_alert(SN_EVT_FALL);
+}
+
+static void button_changed(uint32_t state, uint32_t has_changed)
+{
+	uint32_t pressed = state & has_changed;
+
+	if (pressed & SOS_BTN) {
+		raise_alert(SN_EVT_SOS);
+	}
+	if (pressed & CLEAR_BTN) {
+		dk_set_led_off(ALERT_LED);
+	}
+}
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
@@ -84,6 +165,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	}
 	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 	LOG_INF("connected to %s with conn_cnt=%u", addr, conn_cnt);
+	cur_conn = bt_conn_ref(conn);
 
 	conn_cnt++;
 	k_work_submit(&save_work);
@@ -93,6 +175,10 @@ static void connected(struct bt_conn *conn, uint8_t err)
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	LOG_INF("disconnected (reason 0x%02x)", reason);
+	if (cur_conn) {
+		bt_conn_unref(cur_conn);
+		cur_conn = NULL;
+	}
 	dk_set_led_off(CONN_LED);
 }
 
@@ -112,13 +198,31 @@ int main(void)
 {
 	int err;
 
+	/* Why did we (re)boot? Power-on/brownout = power; lockup/soft/watchdog = crash. */
+	uint32_t cause = 0;
+
+	if (hwinfo_get_reset_cause(&cause) == 0) {
+		LOG_WRN("reset cause 0x%08x:%s%s%s%s%s%s", cause,
+			cause & RESET_POR ? " power-on" : "",
+			cause & RESET_BROWNOUT ? " BROWNOUT" : "",
+			cause & RESET_PIN ? " reset-pin" : "",
+			cause & RESET_SOFTWARE ? " SOFTWARE(crash/reboot)" : "",
+			cause & RESET_CPU_LOCKUP ? " LOCKUP(crash)" : "",
+			cause & RESET_WATCHDOG ? " WATCHDOG" : "");
+		hwinfo_clear_reset_cause();
+	}
 	dk_leds_init();
+	err = dk_buttons_init(button_changed);
+	if (err) {
+		LOG_ERR("buttons init: %d", err);
+	}
 
 	err = settings_subsys_init();
 	if (err) {
 		LOG_ERR("settings init: %d", err);
 	}
 	settings_load();
+	event_log_init(cause);
 
 	/* A power cut between connect and save could replay the last value;
 	 * bumping on every boot rules that out. */
@@ -132,5 +236,11 @@ int main(void)
 	}
 
 	k_work_submit(&adv_work);
+
+	/* After BT so a missing IMU never stops the beacon (SOS still works). */
+	err = fall_task_start(on_fall);
+	if (err) {
+		LOG_ERR("fall detection OFF (%d); Button 1 SOS still works", err);
+	}
 	return 0;
 }

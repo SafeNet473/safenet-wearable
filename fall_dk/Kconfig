@@ -5,6 +5,28 @@ config SN_WEARABLE_ID
 	range 64 254
 	default 64
 
+config SN_FALL_SENSITIVE
+	bool "Fall classifier: sensitivity operating point"
+	default y
+	help
+	  Use fall_algo's FALL_SENSITIVITY_CANDIDATE threshold (logit 1.23)
+	  instead of FALL_BALANCED_REFERENCE (2.04): fewer missed falls,
+	  more false alarms. Both are Richard's documented points; neither
+	  is validated for arm mounting.
+
+config SN_FALL_CONFIRM_MS
+	int "Stillness check after a FALL decision (ms, 0 = off)"
+	default 2000
+	help
+	  A classifier FALL only raises the alert if the acceleration
+	  magnitude stays steady for this long after the decision (lying
+	  still after a fall vs. an arm that keeps waving). Delays the alert
+	  by this much. Outside fall_algo: Richard's decision is unchanged.
+
+config SN_FALL_STILL_MG
+	int "Max std of |accel| during the stillness check (milli-g)"
+	default 250
+
 endmenu
 
 source "Kconfig.zephyr"
