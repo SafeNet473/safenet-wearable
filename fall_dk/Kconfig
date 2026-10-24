@@ -27,6 +27,30 @@ config SN_FALL_STILL_MG
 	int "Max std of |accel| during the stillness check (milli-g)"
 	default 250
 
+config SN_FALL_BARO_MIN_DROP_CM
+	int "Barometer check: min height drop for a fall (cm, 0 = off)"
+	range 0 500
+	default 30
+	help
+	  A classifier FALL only raises the alert if the barometer also saw
+	  the wearable go down by at least this much: mean height over
+	  [trigger - 1.5 s, trigger - 0.5 s] minus mean height over the last
+	  1 s of the check after the decision. ANDed with the stillness
+	  check; 0 = IMU only (the drop is still measured and logged).
+	  No barometer, or not enough samples: the check passes (fail-open),
+	  so a broken sensor never hides a fall.
+	  2026-10-24 bench falls: real falls 65-112 cm, IMU false alarms
+	  -24..+25 cm, still on a table +-8 cm.
+
+config SN_FALL_BARO_LOG_MS
+	int "Log the barometer height and drop every N ms (0 = off)"
+	default 1000
+	help
+	  "BARO h=<cm> drop=<cm> T=<C> n=<samples> err=<read errors>": h is
+	  the last second's mean height relative to the first one after boot,
+	  drop the same 2 s drop the LED4 detector uses. For picking
+	  CONFIG_SN_FALL_BARO_MIN_DROP_CM.
+
 endmenu
 
 source "Kconfig.zephyr"

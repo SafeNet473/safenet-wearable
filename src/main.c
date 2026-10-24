@@ -8,8 +8,13 @@
  * Alerts: a fall (fall_task.c) or Button 1 (SOS) bumps the persisted
  * event_seq carried in the advertisement. An anchor only scans while not
  * connected, so we drop the connection; the anchor rescans, sees the new
- * event_seq, sends SN_T_ALERT to the root and reconnects. LED3 latches on
- * for an alert; Button 2 clears it. */
+ * event_seq, sends SN_T_ALERT to the root and reconnects.
+ *
+ * LEDs (2, 3, 4 latch; Button 2 clears them):
+ *   LED1  anchor connected
+ *   LED2  IMU: the classifier said FALL
+ *   LED3  alert: IMU AND stillness AND barometer (a real fall), or SOS
+ *   LED4  barometer alone: dropped >= CONFIG_SN_FALL_BARO_MIN_DROP_CM */
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -26,7 +31,9 @@
 LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 
 #define CONN_LED  DK_LED1
+#define IMU_LED   DK_LED2
 #define ALERT_LED DK_LED3
+#define BARO_LED  DK_LED4
 #define SOS_BTN   DK_BTN1_MSK
 #define CLEAR_BTN DK_BTN2_MSK
 
@@ -122,10 +129,20 @@ static void alert_work_handler(struct k_work *work)
 		/* recycled() re-advertises with the new event_seq. */
 		bt_conn_disconnect(cur_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	} else {
-		/* Restart advertising with the new event_seq (already on the
-		 * system work queue, so call the handler directly). */
-		bt_le_adv_stop();
-		adv_work_handler(NULL);
+		/* Still advertising: change the data in place. Stop + start here
+		 * failed with -EALREADY (2026-10-24), leaving the old event_seq
+		 * on air. If not advertising, start (already on the system work
+		 * queue, so call the handler directly). */
+		adv_mfg.event_seq = sys_cpu_to_le16(event_seq);
+		adv_mfg.event_kind = event_kind;
+		int err = bt_le_adv_update_data(ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
+
+		if (err) {
+			LOG_INF("adv update: %d, restarting", err);
+			adv_work_handler(NULL);
+		} else {
+			LOG_INF("advertising event_seq=%u", event_seq);
+		}
 	}
 }
 static K_WORK_DEFINE(alert_work, alert_work_handler);
@@ -143,6 +160,16 @@ static void on_fall(float score, float threshold)
 	raise_alert(SN_EVT_FALL);
 }
 
+static void on_imu_fall(float score, float threshold)
+{
+	dk_set_led_on(IMU_LED);
+}
+
+static void on_baro_drop(int16_t drop_cm)
+{
+	dk_set_led_on(BARO_LED);
+}
+
 static void button_changed(uint32_t state, uint32_t has_changed)
 {
 	uint32_t pressed = state & has_changed;
@@ -151,7 +178,7 @@ static void button_changed(uint32_t state, uint32_t has_changed)
 		raise_alert(SN_EVT_SOS);
 	}
 	if (pressed & CLEAR_BTN) {
-		dk_set_led_off(ALERT_LED);
+		dk_set_leds_state(0, DK_LED2_MSK | DK_LED3_MSK | DK_LED4_MSK);
 	}
 }
 
@@ -238,7 +265,13 @@ int main(void)
 	k_work_submit(&adv_work);
 
 	/* After BT so a missing IMU never stops the beacon (SOS still works). */
-	err = fall_task_start(on_fall);
+	static const struct fall_task_cbs fall_cbs = {
+		.fall = on_fall,
+		.imu_fall = on_imu_fall,
+		.baro_drop = on_baro_drop,
+	};
+
+	err = fall_task_start(&fall_cbs);
 	if (err) {
 		LOG_ERR("fall detection OFF (%d); Button 1 SOS still works", err);
 	}

@@ -1,0 +1,28 @@
+/* Fall sensors, both on i2c1 (P1.02 SDA / P1.03 SCL) as on the real
+ * wearable: the LSM6DSO (0x6a, INT1 P0.27) and the LPS33 (0x5c), read by
+ * src/sn_baro.c. fall_algo/nrf5340dk_nrf5340_cpuapp.overlay still puts the
+ * LPS33 on its own bus (i2c2, P0.25/P0.26); both sensors are only touched
+ * from imu_fifo.c's acquisition thread, so sharing needs no extra locking. */
+&i2c1 {
+	clock-frequency = <100000>;
+
+	st_lsm6dso@6a {
+		compatible = "st,lsm6dso";
+		reg = <0x6a>;
+		/* fall_algo configures the FIFO before enabling 208 Hz sampling. */
+		accel-odr = <0>;
+		gyro-odr = <0>;
+		irq-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+		int-pin = <1>;
+		drdy-pulsed;
+		gyro-pm = <1>;
+	};
+
+	/* 0x5c (SA0 low) on our LPS33 board, found 2026-10-24; baro-test uses it
+	 * too. fall_algo's overlay says 0x5d (SA0 high). */
+	lps33: lps33@5c {
+		compatible = "st,lps33";
+		reg = <0x5c>;
+		status = "okay";
+	};
+};

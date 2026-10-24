@@ -7,9 +7,23 @@
  * FALL_DETECTED, on_fall() is called from that thread. Nothing here knows
  * about Bluetooth or the mesh; the algorithm can change freely behind it. */
 
+#include <stdint.h>
+
 /* score/threshold: the classifier's logit and the threshold it was compared to. */
 typedef void (*fall_cb_t)(float score, float threshold);
 
-/* Returns 0, or a negative error if a self-test or the IMU setup failed
- * (the wearable keeps running without fall detection). */
-int fall_task_start(fall_cb_t on_fall);
+/* All called from the fall thread; any may be NULL. Don't block. */
+struct fall_task_cbs {
+	/* The alert: classifier FALL AND stillness AND barometer drop. */
+	fall_cb_t fall;
+	/* Classifier FALL, before the stillness and barometer checks. */
+	fall_cb_t imu_fall;
+	/* Barometer alone, whatever the IMU says: the height fell by at least
+	 * CONFIG_SN_FALL_BARO_MIN_DROP_CM within ~2 s. Once per drop; never
+	 * with the threshold at 0. drop_cm is positive down. */
+	void (*baro_drop)(int16_t drop_cm);
+};
+
+/* cbs is copied. Returns 0, or a negative error if a self-test or the IMU
+ * setup failed (the wearable keeps running without fall detection). */
+int fall_task_start(const struct fall_task_cbs *cbs);
