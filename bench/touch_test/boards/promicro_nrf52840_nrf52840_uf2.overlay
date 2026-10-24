@@ -1,0 +1,17 @@
+/*
+ * AT42QT1010 breakout: OUT -> P0.17 (Pro Micro "D2"), VDD -> VCC, GND -> GND.
+ * OUT is push-pull, high while touched, so no pull resistor.
+ */
+/ {
+	touch {
+		compatible = "gpio-keys";
+		touch0: touch_0 {
+			gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>;
+			label = "AT42QT1010 OUT";
+		};
+	};
+
+	aliases {
+		touch0 = &touch0;
+	};
+};
