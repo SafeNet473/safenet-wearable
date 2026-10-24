@@ -1,9 +1,8 @@
 #pragma once
 /* Detector event log in flash, for collecting data with no USB attached.
  *
- * Every classifier FALL and what the checks made of it (fall_task.c no
- * longer logs ADLs here; they are on the console) is appended to a ring of the
- * last EVENT_LOG_LEN entries, saved through settings (NVS) so it survives a
+ * Every classifier FALL and what the checks made of it, and every ADL with
+ * CONFIG_SN_EVLOG_ADL, is appended to a ring of the last EVENT_LOG_LEN entries, saved through settings (NVS) so it survives a
  * power loss. event_log_dump() prints it as one "EVLOG" line per event
  * (main calls it at boot); plug the DK in, reset it and read the console. */
 #include <stdint.h>
@@ -11,7 +10,7 @@
 #define EVENT_LOG_LEN 64
 
 enum ev_kind {
-	EV_ADL = 0,         /* classifier: daily activity (not logged since 2026-10-24) */
+	EV_ADL = 0,         /* classifier: daily activity (CONFIG_SN_EVLOG_ADL) */
 	EV_FALL = 1,        /* classifier FALL, stillness check passed: alert sent */
 	EV_FALL_MOVING = 2, /* classifier FALL, still moving afterwards: no alert */
 	EV_FALL_BUSY = 3,   /* classifier FALL while an earlier one was being checked */

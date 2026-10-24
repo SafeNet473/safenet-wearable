@@ -25,7 +25,11 @@ config SN_FALL_CONFIRM_MS
 
 config SN_FALL_STILL_MG
 	int "Max std of |accel| during the stillness check (milli-g)"
-	default 250
+	default 500
+	help
+	  Was 250: on 2026-10-24 that rejected test falls where the person
+	  moved afterwards (real falls 50-212 mg, rejected 338-1763 mg). The
+	  barometer check now does most of the filtering.
 
 config SN_FALL_BARO_MIN_DROP_CM
 	int "Barometer check: min height drop for a fall (cm, 0 = off)"
@@ -41,6 +45,14 @@ config SN_FALL_BARO_MIN_DROP_CM
 	  so a broken sensor never hides a fall.
 	  2026-10-24 bench falls: real falls 65-112 cm, IMU false alarms
 	  -24..+25 cm, still on a table +-8 cm.
+
+config SN_EVLOG_ADL
+	bool "Also save ADL decisions in the flash event log"
+	default y
+	help
+	  For debugging. Each ADL rewrites the ~2.5 KB log in flash (every
+	  few seconds while moving: flash wear) and pushes falls out of the
+	  64 slots. Turn off for real use; ADLs stay on the console.
 
 config SN_FALL_BARO_LOG_MS
 	int "Log the barometer height and drop every N ms (0 = off)"

@@ -261,9 +261,11 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 		cbs.imu_fall((float)d->event.score, (float)d->logit_threshold);
 	}
 	if (o->result != FALL_DETECTED) {
-		/* Console only: in the flash log ADLs pushed the falls out of the
-		 * 64 slots and rewrote flash every few seconds while moving. */
 		wf.adl++;
+		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL)) {
+			event_log_add(EV_ADL, (float)d->event.score, (float)d->logit_threshold,
+				      f, EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
+		}
 		return;
 	}
 	unsigned n_target = check_samples();
