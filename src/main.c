@@ -10,19 +10,24 @@
  * connected, so we drop the connection; the anchor rescans, sees the new
  * event_seq, sends SN_T_ALERT to the root and reconnects.
  *
- * LEDs (2, 3, 4 latch; Button 2 clears them):
+ * nRF52840 DK LEDs (2, 3, 4 latch; Button 2 clears them):
  *   LED1  anchor connected
  *   LED2  IMU: the classifier said FALL
  *   LED3  alert: IMU AND stillness AND barometer (a real fall), or SOS
- *   LED4  barometer alone: dropped >= CONFIG_SN_FALL_BARO_MIN_DROP_CM */
+ *   LED4  barometer alone: dropped >= CONFIG_SN_FALL_BARO_MIN_DROP_CM
+ * Pro Micro: onboard LED goes low on a fall alert; external LEDs on P0.20
+ * (IMU fall candidate) and P0.17 (barometer drop) latch on their triggers. */
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
+#ifndef CONFIG_BOARD_PROMICRO_NRF52840
 #include <dk_buttons_and_leds.h>
+#endif
 
 #include "safenet_proto.h"
 #include "fall_task.h"
@@ -30,12 +35,60 @@
 
 LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 
+#ifdef CONFIG_BOARD_PROMICRO_NRF52840
+static const struct gpio_dt_spec alert_led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+static const struct gpio_dt_spec baro_led = GPIO_DT_SPEC_GET(DT_ALIAS(baro_led), gpios);
+static const struct gpio_dt_spec accel_led = GPIO_DT_SPEC_GET(DT_ALIAS(accel_led), gpios);
+static bool alert_led_ready;
+static bool baro_led_ready;
+static bool accel_led_ready;
+
+static void set_alert_led(bool on)
+{
+	if (!alert_led_ready) {
+		return;
+	}
+
+	int err = gpio_pin_set_dt(&alert_led, on);
+
+	if (err) {
+		LOG_ERR("alert LED set: %d", err);
+	}
+}
+
+static void set_baro_led(bool on)
+{
+	if (!baro_led_ready) {
+		return;
+	}
+
+	int err = gpio_pin_set_dt(&baro_led, on);
+
+	if (err) {
+		LOG_ERR("barometer LED set: %d", err);
+	}
+}
+
+static void set_accel_led(bool on)
+{
+	if (!accel_led_ready) {
+		return;
+	}
+
+	int err = gpio_pin_set_dt(&accel_led, on);
+
+	if (err) {
+		LOG_ERR("accelerometer LED set: %d", err);
+	}
+}
+#else
 #define CONN_LED  DK_LED1
 #define IMU_LED   DK_LED2
 #define ALERT_LED DK_LED3
 #define BARO_LED  DK_LED4
 #define SOS_BTN   DK_BTN1_MSK
 #define CLEAR_BTN DK_BTN2_MSK
+#endif
 
 static uint16_t conn_cnt;
 static uint16_t event_seq;
@@ -122,7 +175,13 @@ static void alert_work_handler(struct k_work *work)
 	event_seq++;
 	event_kind = kind;
 	k_work_submit(&save_work);
+#ifdef CONFIG_BOARD_PROMICRO_NRF52840
+	if (kind == SN_EVT_FALL) {
+		set_alert_led(false);
+	}
+#else
 	dk_set_led_on(ALERT_LED);
+#endif
 	LOG_WRN("ALERT %s event_seq=%u", kind == SN_EVT_FALL ? "FALL" : "SOS", event_seq);
 
 	if (cur_conn) {
@@ -162,14 +221,25 @@ static void on_fall(float score, float threshold)
 
 static void on_imu_fall(float score, float threshold)
 {
+#ifdef CONFIG_BOARD_PROMICRO_NRF52840
+	LOG_INF("IMU fall candidate (score %.2f >= %.2f)", (double)score, (double)threshold);
+	set_accel_led(true);
+#else
 	dk_set_led_on(IMU_LED);
+#endif
 }
 
 static void on_baro_drop(int16_t drop_cm)
 {
+#ifdef CONFIG_BOARD_PROMICRO_NRF52840
+	LOG_INF("barometer drop %d cm", drop_cm);
+	set_baro_led(true);
+#else
 	dk_set_led_on(BARO_LED);
+#endif
 }
 
+#ifndef CONFIG_BOARD_PROMICRO_NRF52840
 static void button_changed(uint32_t state, uint32_t has_changed)
 {
 	uint32_t pressed = state & has_changed;
@@ -181,6 +251,7 @@ static void button_changed(uint32_t state, uint32_t has_changed)
 		dk_set_leds_state(0, DK_LED2_MSK | DK_LED3_MSK | DK_LED4_MSK);
 	}
 }
+#endif
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
@@ -196,7 +267,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 	conn_cnt++;
 	k_work_submit(&save_work);
+#ifndef CONFIG_BOARD_PROMICRO_NRF52840
 	dk_set_led_on(CONN_LED);
+#endif
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -206,7 +279,9 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 		bt_conn_unref(cur_conn);
 		cur_conn = NULL;
 	}
+#ifndef CONFIG_BOARD_PROMICRO_NRF52840
 	dk_set_led_off(CONN_LED);
+#endif
 }
 
 /* Connection object freed: safe to advertise again (with the new conn_cnt). */
@@ -238,11 +313,32 @@ int main(void)
 			cause & RESET_WATCHDOG ? " WATCHDOG" : "");
 		hwinfo_clear_reset_cause();
 	}
+#ifdef CONFIG_BOARD_PROMICRO_NRF52840
+	err = gpio_pin_configure_dt(&alert_led, GPIO_OUTPUT_ACTIVE);
+	if (err) {
+		LOG_ERR("alert LED init (P0.15): %d", err);
+	} else {
+		alert_led_ready = true;
+	}
+	err = gpio_pin_configure_dt(&baro_led, GPIO_OUTPUT_INACTIVE);
+	if (err) {
+		LOG_ERR("barometer LED init (P0.17): %d", err);
+	} else {
+		baro_led_ready = true;
+	}
+	err = gpio_pin_configure_dt(&accel_led, GPIO_OUTPUT_INACTIVE);
+	if (err) {
+		LOG_ERR("accelerometer LED init (P0.20): %d", err);
+	} else {
+		accel_led_ready = true;
+	}
+#else
 	dk_leds_init();
 	err = dk_buttons_init(button_changed);
 	if (err) {
 		LOG_ERR("buttons init: %d", err);
 	}
+#endif
 
 	err = settings_subsys_init();
 	if (err) {
