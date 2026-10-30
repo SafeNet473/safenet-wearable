@@ -15,6 +15,7 @@ enum ev_kind {
 	EV_FALL_MOVING = 2, /* classifier FALL, still moving afterwards: no alert */
 	EV_FALL_BUSY = 3,   /* classifier FALL while an earlier one was being checked */
 	EV_FALL_NO_DROP = 4, /* classifier FALL, still, but the barometer saw too small a drop */
+	EV_IMU_MISSING = 5, /* IMU never answered at boot: fall detection off this boot */
 };
 
 #define EV_NO_STD  0xFFFF /* stillness not measured */

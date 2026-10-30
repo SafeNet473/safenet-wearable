@@ -64,7 +64,7 @@ void event_log_dump(void)
 	uint32_t n = MIN(log_data.total, EVENT_LOG_LEN);
 
 	static const char *const kind_name[] = {"ADL", "FALL", "FALL_MOVING", "FALL_BUSY",
-						    "FALL_NO_DROP"};
+						    "FALL_NO_DROP", "IMU_MISSING"};
 
 	LOG_INF("EVLOG begin: %u events stored (of %u ever), this is boot %u", n,
 		log_data.total, log_data.boot);

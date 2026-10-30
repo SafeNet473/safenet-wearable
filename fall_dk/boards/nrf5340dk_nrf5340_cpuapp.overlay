@@ -1,0 +1,7 @@
+/* nRF5340 DK: i2c1 stays on the DK's default pins (P1.02 SDA / P1.03 SCL),
+ * LSM6DSO INT1 on P0.27. Sensors in ../fall_sensors.overlay. */
+&i2c1 {
+	st_lsm6dso@6a {
+		irq-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+	};
+};

@@ -19,6 +19,7 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/drivers/hwinfo.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
@@ -215,6 +216,33 @@ static void recycled(void)
 	k_work_submit(&adv_work);
 }
 
+/* The LSM6DSO driver is deferred (fall_sensors.overlay): wait until the chip
+ * answers, then start it. A driver init that runs too early fails for good. */
+#define LSM6DSO_WHO_AM_I     0x0F
+#define LSM6DSO_ID           0x6C
+#define IMU_WAIT_TRIES       30
+#define IMU_WAIT_INTERVAL_MS 100
+
+static int imu_init(void)
+{
+	const struct device *imu = DEVICE_DT_GET_ONE(st_lsm6dso);
+	const struct i2c_dt_spec bus = I2C_DT_SPEC_GET(DT_INST(0, st_lsm6dso));
+	uint8_t id = 0;
+
+	for (int i = 1; i <= IMU_WAIT_TRIES; i++) {
+		if (i2c_reg_read_byte_dt(&bus, LSM6DSO_WHO_AM_I, &id) == 0 && id == LSM6DSO_ID) {
+			int err = device_init(imu);
+
+			LOG_INF("IMU answered on try %d, driver init %d", i, err);
+			return err;
+		}
+		k_sleep(K_MSEC(IMU_WAIT_INTERVAL_MS));
+	}
+	LOG_ERR("IMU not answering after %d ms (last WHO_AM_I 0x%02x)",
+		IMU_WAIT_TRIES * IMU_WAIT_INTERVAL_MS, id);
+	return -ENODEV;
+}
+
 BT_CONN_CB_DEFINE(conn_cb) = {
 	.connected = connected,
 	.disconnected = disconnected,
@@ -271,9 +299,17 @@ int main(void)
 		.baro_drop = on_baro_drop,
 	};
 
-	err = fall_task_start(&fall_cbs);
+	err = imu_init();
+	if (!err) {
+		err = fall_task_start(&fall_cbs);
+	}
 	if (err) {
+		static const float none[3];
+
 		LOG_ERR("fall detection OFF (%d); Button 1 SOS still works", err);
+		/* No USB during a test: keep it in the flash log, and LED1 stays on. */
+		event_log_add(EV_IMU_MISSING, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
+		dk_set_led_on(CONN_LED);
 	}
 	return 0;
 }
