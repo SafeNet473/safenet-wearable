@@ -2,6 +2,7 @@
  * the bench printouts' per-second spam (one line every 10 s instead).
  * Keep this in step with that file if its reset/gap policy changes. */
 #include <math.h>
+#include <stdlib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -45,6 +46,7 @@ static struct {
 
 /* Checks after a classifier FALL, ANDed (each one off when its setting is 0):
  *   stillness  std of |a| over the check (CONFIG_SN_FALL_CONFIRM_MS)
+ *   gravity    wrist more than CONFIG_SN_FALL_HANG_MAX_DEG from arm hanging
  *   barometer  height drop >= CONFIG_SN_FALL_BARO_MIN_DROP_CM: mean height
  *              over [trigger - BARO_PRE_START_MS, trigger - BARO_PRE_END_MS]
  *              minus the mean over the last BARO_POST_MS of the check
@@ -61,6 +63,9 @@ struct confirm_state {
 	bool active;
 	unsigned n, n_target;
 	double sum, sumsq;
+	double axis_sum[3];  /* gravity direction while still */
+	bool have_pre;
+	int16_t pre_mg[3];
 	int64_t trigger_ms; /* uptime of the detector's trigger sample */
 	float score, threshold, f[3];
 };
@@ -148,6 +153,71 @@ static int16_t baro_max_drop_cm(int64_t trigger_ms, int64_t now_ms)
 	return (int16_t)CLAMP((pre - lowest) * 100.0f, -32767.0f, 32767.0f);
 }
 
+/* One log entry per height change, with its peak, once it has passed. */
+static void baro_evlog(int16_t drop)
+{
+	static int16_t peak;
+	static bool active;
+	static const float none[3];
+	bool big = drop != EV_NO_DROP && abs(drop) >= EV_BARO_CM;
+
+	if (big) {
+		if (!active || abs(drop) > abs(peak)) {
+			peak = drop;
+		}
+		active = true;
+	} else if (active) {
+		event_log_add(peak > 0 ? EV_BARO_DROP : EV_BARO_RISE, 0, 0, none, EV_NO_STD, peak,
+			      EV_NO_DROP, 0);
+		active = false;
+	}
+}
+
+/* Height trace of a classifier FALL: taken once its last bin has passed. A FALL
+ * during the wait gets none, it's in the first one's trace. */
+static struct {
+	bool active;
+	int64_t trigger_ms;
+} trace;
+
+static void trace_start(int64_t trigger_ms)
+{
+	if (sn_baro_ready() && !trace.active) {
+		trace.active = true;
+		trace.trigger_ms = trigger_ms;
+	}
+}
+
+static void trace_poll(int64_t now)
+{
+	if (!trace.active ||
+	    now < trace.trigger_ms + EV_TRACE_POST_BINS * EV_TRACE_STEP_MS + EV_TRACE_STEP_MS) {
+		return;
+	}
+	trace.active = false;
+
+	int16_t cm[EV_TRACE_BINS];
+	float ref = 0;
+	bool have_ref = false;
+
+	for (int b = 0; b < EV_TRACE_BINS; b++) {
+		int64_t mid = trace.trigger_ms + (b - EV_TRACE_PRE_BINS) * EV_TRACE_STEP_MS;
+		float h;
+
+		cm[b] = EV_NO_DROP;
+		if (sn_baro_mean_height(mid - EV_TRACE_STEP_MS / 2, mid + EV_TRACE_STEP_MS / 2, &h,
+					NULL)) {
+			continue;
+		}
+		if (!have_ref) {
+			ref = h;
+			have_ref = true;
+		}
+		cm[b] = (int16_t)CLAMP((h - ref) * 100.0f, -32767.0f, 32767.0f);
+	}
+	event_log_trace((uint32_t)trace.trigger_ms, cm);
+}
+
 static void baro_watch(void)
 {
 	static int64_t next_ms;
@@ -159,11 +229,13 @@ static void baro_watch(void)
 		return;
 	}
 	next_ms = now + BARO_WATCH_EVERY_MS;
+	trace_poll(now);
 
 	int16_t drop = baro_drop_cm(now - BARO_WATCH_PRE_MS, now - BARO_WATCH_PRE_MS + 1000,
 				    now - BARO_POST_MS, now);
 
 	baro_log(now, drop);
+	baro_evlog(drop);
 	if (BARO_MIN_DROP_CM == 0) {
 		return;
 	}
@@ -177,6 +249,141 @@ static void baro_watch(void)
 		}
 	}
 	above = is_above;
+}
+
+/* Gravity direction: means over GRAV_BIN_SAMPLES, kept for the look back from a
+ * trigger. Also printed for reading held poses over USB. */
+#define GRAV_BIN_SAMPLES 100 /* 0.5 s */
+#define GRAV_BINS        16
+#define GRAV_PRE_FROM_MS 3000 /* before the trigger, clear of the fall itself */
+#define GRAV_PRE_TO_MS   1000
+#define GRAV_LOG_EVERY   2
+
+/* A held pose: POSE_BINS bins within POSE_STILL_MG of each other, at least
+ * POSE_NEW_DEG from the last one logged. */
+#define POSE_BINS     4 /* 2 s */
+#define POSE_STILL_MG 60
+#define POSE_NEW_DEG  15
+
+static struct {
+	int64_t t_ms;
+	float mg[3];
+} grav_bins[GRAV_BINS];
+static unsigned grav_next;
+
+static int16_t angle_deg(const int16_t a[3], const int16_t b[3]);
+
+static void pose_check(void)
+{
+	static int16_t last_mg[3];
+	static bool have_last, have_ref;
+	static float ref_m;
+	float sum[3] = {0};
+
+	if (grav_next < POSE_BINS) {
+		return;
+	}
+	const float *newest = grav_bins[(grav_next - 1) % GRAV_BINS].mg;
+
+	for (unsigned b = 0; b < POSE_BINS; b++) {
+		const float *mg = grav_bins[(grav_next - 1 - b) % GRAV_BINS].mg;
+
+		for (int k = 0; k < 3; k++) {
+			if (fabsf(mg[k] - newest[k]) > POSE_STILL_MG) {
+				return;
+			}
+			sum[k] += mg[k];
+		}
+	}
+	int16_t mean[3];
+
+	for (int k = 0; k < 3; k++) {
+		mean[k] = (int16_t)(sum[k] / POSE_BINS);
+	}
+	if (have_last && angle_deg(mean, last_mg) < POSE_NEW_DEG) {
+		return;
+	}
+	int64_t now = k_uptime_get();
+	float h;
+	int16_t height_cm = EV_NO_DROP;
+
+	if (sn_baro_ready() && !sn_baro_mean_height(now - POSE_BINS * 500, now, &h, NULL)) {
+		if (!have_ref) {
+			ref_m = h;
+			have_ref = true;
+		}
+		height_cm = (int16_t)CLAMP((h - ref_m) * 100.0f, -32767.0f, 32767.0f);
+	}
+	memcpy(last_mg, mean, sizeof(last_mg));
+	have_last = true;
+	event_log_pose(mean, height_cm);
+}
+
+static void grav_sample(const AccelSample *a)
+{
+	static double sum[3];
+	static unsigned n, logged;
+
+	sum[0] += (double)a->ax;
+	sum[1] += (double)a->ay;
+	sum[2] += (double)a->az;
+	if (++n < GRAV_BIN_SAMPLES) {
+		return;
+	}
+	unsigned i = grav_next++ % GRAV_BINS;
+
+	grav_bins[i].t_ms = k_uptime_get();
+	for (int k = 0; k < 3; k++) {
+		grav_bins[i].mg[k] = (float)(sum[k] / n * 1000.0);
+		sum[k] = 0;
+	}
+	n = 0;
+	pose_check();
+	if (++logged >= GRAV_LOG_EVERY) {
+		logged = 0;
+		LOG_INF("GRAV x=%d y=%d z=%d mg", (int)grav_bins[i].mg[0], (int)grav_bins[i].mg[1],
+			(int)grav_bins[i].mg[2]);
+	}
+}
+
+/* Mean gravity over [trigger - GRAV_PRE_FROM_MS, trigger - GRAV_PRE_TO_MS]. */
+static bool grav_pre(int64_t trigger_ms, int16_t mg[3])
+{
+	float sum[3] = {0};
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < MIN(grav_next, GRAV_BINS); i++) {
+		int64_t t = grav_bins[i].t_ms;
+
+		if (t >= trigger_ms - GRAV_PRE_FROM_MS && t <= trigger_ms - GRAV_PRE_TO_MS) {
+			for (int k = 0; k < 3; k++) {
+				sum[k] += grav_bins[i].mg[k];
+			}
+			n++;
+		}
+	}
+	if (n == 0) {
+		return false;
+	}
+	for (int k = 0; k < 3; k++) {
+		mg[k] = (int16_t)(sum[k] / n);
+	}
+	return true;
+}
+
+static int16_t angle_deg(const int16_t a[3], const int16_t b[3])
+{
+	double dot = 0, na = 0, nb = 0;
+
+	for (int k = 0; k < 3; k++) {
+		dot += (double)a[k] * b[k];
+		na += (double)a[k] * a[k];
+		nb += (double)b[k] * b[k];
+	}
+	if (na == 0 || nb == 0) {
+		return 0;
+	}
+	return (int16_t)(acos(CLAMP(dot / sqrt(na * nb), -1.0, 1.0)) * 57.29578);
 }
 
 static void raise_fall(float score, float threshold)
@@ -194,6 +401,9 @@ static void confirm_sample(const AccelSample *a)
 
 	confirm.sum += m;
 	confirm.sumsq += m * m;
+	confirm.axis_sum[0] += x;
+	confirm.axis_sum[1] += y;
+	confirm.axis_sum[2] += z;
 	if (++confirm.n < confirm.n_target) {
 		return;
 	}
@@ -215,20 +425,54 @@ static void confirm_sample(const AccelSample *a)
 				    confirm.trigger_ms - BARO_PRE_END_MS,
 				    now - MIN(BARO_POST_MS, (int64_t)confirm.n * SAMPLE_MS), now);
 	int16_t max_drop = baro_max_drop_cm(confirm.trigger_ms, now);
-	bool dropped = BARO_MIN_DROP_CM == 0 || drop == EV_NO_DROP || drop >= BARO_MIN_DROP_CM;
-	enum ev_kind kind = !still ? EV_FALL_MOVING : !dropped ? EV_FALL_NO_DROP : EV_FALL;
+	/* The deepest point, not the fixed window: on 2026-10-31 real falls read
+	 * -78..+15 cm there while reaching 25-88 cm, as the reading came back up. */
+	bool dropped = BARO_MIN_DROP_CM == 0 || max_drop == EV_NO_DROP ||
+		       max_drop >= BARO_MIN_DROP_CM;
+	static const int16_t hang_mg[3] = {CONFIG_SN_FALL_HANG_X_MG, CONFIG_SN_FALL_HANG_Y_MG,
+					   CONFIG_SN_FALL_HANG_Z_MG};
+	int16_t post_mg[3];
+
+	for (int k = 0; k < 3; k++) {
+		post_mg[k] = (int16_t)(confirm.axis_sum[k] / confirm.n * 1000.0);
+	}
+	int16_t hang_deg = angle_deg(post_mg, hang_mg);
+	bool arm_down = CONFIG_SN_FALL_HANG_MAX_DEG > 0 && hang_deg <= CONFIG_SN_FALL_HANG_MAX_DEG;
+	static int64_t last_alert_ms;
+	static bool alerted;
+	bool repeat = alerted && now - last_alert_ms < CONFIG_SN_FALL_REPEAT_S * 1000;
+	enum ev_kind kind = !still      ? EV_FALL_MOVING
+			    : arm_down  ? EV_FALL_ARM_DOWN
+			    : !dropped  ? EV_FALL_NO_DROP
+			    : repeat    ? EV_FALL_REPEAT
+					: EV_FALL;
+
+	if (kind == EV_FALL) {
+		last_alert_ms = now;
+		alerted = true;
+	}
+
+	LOG_INF("fall check: %d deg from arm hanging (min %d)", hang_deg,
+		CONFIG_SN_FALL_HANG_MAX_DEG);
 
 	if (drop == EV_NO_DROP) {
 		LOG_INF("fall check: std=%u mg (max %u), baro drop n/a (min %d cm) -> %s",
 			std_mg, CONFIG_SN_FALL_STILL_MG, BARO_MIN_DROP_CM,
-			kind == EV_FALL ? "ALERT" : "moving, rejected");
+			kind == EV_FALL ? "ALERT" : !still ? "moving, rejected"
+				: arm_down ? "arm down, rejected"
+				: repeat && dropped ? "repeat, not sent" : "no drop, rejected");
 	} else {
 		LOG_INF("fall check: std=%u mg (max %u), baro drop %d cm (max %d, min %d) -> %s",
 			std_mg, CONFIG_SN_FALL_STILL_MG, drop, max_drop, BARO_MIN_DROP_CM,
 			kind == EV_FALL ? "ALERT" : !still ? "moving, rejected"
-							     : "no drop, rejected");
+				: arm_down ? "arm down, rejected"
+				: repeat && dropped ? "repeat, not sent" : "no drop, rejected");
 	}
-	event_log_add(kind, confirm.score, confirm.threshold, confirm.f, std_mg, drop, max_drop);
+	event_log_add(kind, confirm.score, confirm.threshold, confirm.f, std_mg, drop, max_drop,
+		      (uint16_t)MIN(now - confirm.trigger_ms, UINT16_MAX));
+	if (confirm.have_pre) {
+		event_log_tilt(confirm.pre_mg, post_mg, angle_deg(confirm.pre_mg, post_mg));
+	}
 	if (kind == EV_FALL) {
 		raise_fall(confirm.score, confirm.threshold);
 	}
@@ -238,6 +482,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 {
 	ARG_UNUSED(ctx);
 	wf.out++;
+	grav_sample(&o->sample);
 	baro_watch();
 	if (confirm.active) {
 		confirm_sample(&o->sample);
@@ -256,15 +501,20 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 		(double)d->event.features[2]);
 	float f[3] = {(float)d->event.features[0], (float)d->event.features[1],
 		      (float)d->event.features[2]};
+	uint16_t trig_ago_ms = (uint16_t)MIN((d->event.decision - d->event.trigger) * SAMPLE_MS,
+					     UINT16_MAX);
 
+	if (o->result == FALL_DETECTED) {
+		trace_start(k_uptime_get() - (d->event.decision - d->event.trigger) * SAMPLE_MS);
+	}
 	if (o->result == FALL_DETECTED && cbs.imu_fall) {
 		cbs.imu_fall((float)d->event.score, (float)d->logit_threshold);
 	}
 	if (o->result != FALL_DETECTED) {
 		wf.adl++;
-		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL)) {
+		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL) && d->event.score >= EV_ADL_MIN_SCORE) {
 			event_log_add(EV_ADL, (float)d->event.score, (float)d->logit_threshold,
-				      f, EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
+				      f, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, trig_ago_ms);
 		}
 		return;
 	}
@@ -272,15 +522,21 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 
 	if (n_target == 0) {
 		event_log_add(EV_FALL, (float)d->event.score, (float)d->logit_threshold, f,
-			      EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
+			      EV_NO_STD, EV_NO_DROP, EV_NO_DROP, trig_ago_ms);
 		raise_fall((float)d->event.score, (float)d->logit_threshold);
 		return;
 	}
 	if (confirm.active) {
-		/* Already checking an earlier FALL; that one decides. */
-		event_log_add(EV_FALL_BUSY, (float)d->event.score, (float)d->logit_threshold, f,
-			      EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
-		return;
+		/* Already checking an earlier FALL. The stronger one decides: a stumble
+		 * followed by the real fall must not be judged on the stumble's check. */
+		if ((float)d->event.score <= confirm.score) {
+			event_log_add(EV_FALL_BUSY, (float)d->event.score,
+				      (float)d->logit_threshold, f, EV_NO_STD, EV_NO_DROP,
+				      EV_NO_DROP, trig_ago_ms);
+			return;
+		}
+		event_log_add(EV_FALL_BUSY, confirm.score, confirm.threshold, confirm.f, EV_NO_STD,
+			      EV_NO_DROP, EV_NO_DROP, 0);
 	}
 	confirm = (struct confirm_state){
 		.active = true,
@@ -291,6 +547,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 		.threshold = (float)d->logit_threshold,
 		.f = {f[0], f[1], f[2]},
 	};
+	confirm.have_pre = grav_pre(confirm.trigger_ms, confirm.pre_mg);
 }
 
 static bool reset_detection(void)
@@ -318,10 +575,19 @@ static void report(void)
 
 static void fall_thread(void *a, void *b, void *c)
 {
+	bool stalled = false;
+
 	while (1) {
 		ImuFifoSample s;
 
 		if (imu_fifo_get_sample(&s, K_MSEC(SAMPLE_TIMEOUT_MS)) != 0) {
+			if (!stalled) { /* once per stall */
+				static const float none[3];
+
+				event_log_add(EV_IMU_STALL, 0, 0, none, EV_NO_STD, EV_NO_DROP,
+					      EV_NO_DROP, 0);
+				stalled = true;
+			}
 			if (wf.has_prev && !reset_detection()) {
 				LOG_ERR("could not reset acquisition");
 				return;
@@ -335,6 +601,7 @@ static void fall_thread(void *a, void *b, void *c)
 				return;
 			}
 		}
+		stalled = false;
 		wf.stream = s.stream;
 		wf.next_seq = s.sequence + 1;
 		wf.has_prev = true;

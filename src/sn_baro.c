@@ -8,6 +8,7 @@
 #include <zephyr/sys/byteorder.h>
 
 #include "barometer.h"
+#include "event_log.h"
 #include "sn_baro.h"
 
 LOG_MODULE_REGISTER(baro, LOG_LEVEL_INF);
@@ -34,6 +35,9 @@ LOG_MODULE_REGISTER(baro, LOG_LEVEL_INF);
 /* The low-pass filter starts from 0: the first samples read far too low a
  * pressure (a ~100 m "drop" on 2026-10-24). Drop them. */
 #define SETTLE_MS     1000
+/* No sample for this long: the chip has probably lost power and its setup. The
+ * drop check passes open without data, so say so and set it up again. */
+#define STALL_MS      2000
 
 static const struct i2c_dt_spec bus = I2C_DT_SPEC_GET(DT_NODELABEL(lps33));
 
@@ -48,6 +52,7 @@ static struct sn_baro_stats stats;
 static struct k_spinlock lock;
 static bool ready;
 static int64_t settled_ms;
+static int64_t last_sample_ms;
 
 static float hpa_to_height(float hpa)
 {
@@ -91,6 +96,7 @@ int barometer_init(void)
 		return err;
 	}
 	settled_ms = k_uptime_get() + SETTLE_MS;
+	last_sample_ms = k_uptime_get();
 	ready = true;
 	LOG_INF("LPS33 at 0x%02x: 25 Hz, low-pass ODR/9", bus.addr);
 	return 0;
@@ -100,6 +106,21 @@ void barometer_poll(void)
 {
 	uint8_t status, out[5]; /* PRESS_OUT_XL/L/H, TEMP_OUT_L/H */
 
+	if (k_uptime_get() - last_sample_ms >= STALL_MS) {
+		static const float none[3];
+
+		static bool logged;
+
+		LOG_WRN("no samples for %d ms: setting it up again", STALL_MS);
+		if (!logged) { /* once per stall: it would fill the ring and wear the flash */
+			event_log_add(EV_BARO_STALL, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP,
+				      0);
+			logged = true;
+		}
+		last_sample_ms = k_uptime_get(); /* retry after STALL_MS even if this fails */
+		barometer_init();
+		return;
+	}
 	if (i2c_reg_read_byte_dt(&bus, LPS33_STATUS_REG, &status)) {
 		stats.read_errors++;
 		return;
@@ -116,6 +137,7 @@ void barometer_poll(void)
 
 	int64_t now = k_uptime_get();
 
+	last_sample_ms = now;
 	if (now < settled_ms || hpa < 260.0f || hpa > 1260.0f) {
 		return;
 	}

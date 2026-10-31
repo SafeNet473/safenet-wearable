@@ -1,13 +1,19 @@
 #pragma once
 /* Detector event log in flash, for collecting data with no USB attached.
  *
- * Every classifier FALL and what the checks made of it, and every ADL with
- * CONFIG_SN_EVLOG_ADL, is appended to a ring of the last EVENT_LOG_LEN entries, saved through settings (NVS) so it survives a
- * power loss. event_log_dump() prints it as one "EVLOG" line per event
- * (main calls it at boot); plug the DK in, reset it and read the console. */
+ * Three rings of EVENT_LOG_LEN entries, so one kind can't push out another:
+ * classifier FALLs and what the checks made of them; barometer height changes
+ * and stalls; ADLs scoring at least EV_ADL_MIN_SCORE (with CONFIG_SN_EVLOG_ADL).
+ * Saved through settings (NVS) at most every EV_SAVE_DELAY_MS, so it survives a
+ * power loss once that time has passed. event_log_dump() prints them as one
+ * "EVLOG" line per event, oldest first. With a USB console that happens each
+ * time a terminal opens the port, so nothing is lost at boot and no reset is
+ * needed; with a plain UART console, at boot. */
 #include <stdint.h>
 
-#define EVENT_LOG_LEN 64
+#define EVENT_LOG_LEN 32
+#define EV_SAVE_DELAY_MS 5000
+#define EV_ADL_MIN_SCORE -2.0 /* walking scores about -5: it would fill the ring */
 
 enum ev_kind {
 	EV_ADL = 0,         /* classifier: daily activity (CONFIG_SN_EVLOG_ADL) */
@@ -16,10 +22,26 @@ enum ev_kind {
 	EV_FALL_BUSY = 3,   /* classifier FALL while an earlier one was being checked */
 	EV_FALL_NO_DROP = 4, /* classifier FALL, still, but the barometer saw too small a drop */
 	EV_IMU_MISSING = 5, /* IMU never answered at boot: fall detection off this boot */
+	EV_BARO_DROP = 6,   /* height fell by >= EV_BARO_CM; drop_cm = the peak */
+	EV_BARO_RISE = 7,   /* height rose by >= EV_BARO_CM; drop_cm = the peak (negative) */
+	EV_BARO_STALL = 8,  /* no new barometer sample for a while: drop check passes open */
+	EV_FALL_ARM_DOWN = 9, /* classifier FALL, still, but the wrist ended near hanging */
+	EV_FALL_REPEAT = 10, /* passed every check, but soon after an alert: not sent again */
+	EV_IMU_STALL = 11,  /* no IMU samples for a while: no fall detection until they return */
 };
+
+/* Height around a classifier FALL, in cm from the first bin (up = positive):
+ * the mean over each EV_TRACE_STEP_MS, from EV_TRACE_PRE_BINS bins before the
+ * trigger to EV_TRACE_POST_BINS after it. Printed as "EVTRACE" lines. */
+#define EV_TRACE_LEN       12
+#define EV_TRACE_STEP_MS   500
+#define EV_TRACE_PRE_BINS  10
+#define EV_TRACE_POST_BINS 20
+#define EV_TRACE_BINS      (EV_TRACE_PRE_BINS + 1 + EV_TRACE_POST_BINS)
 
 #define EV_NO_STD  0xFFFF /* stillness not measured */
 #define EV_NO_DROP INT16_MIN /* barometer drop not measured */
+#define EV_BARO_CM 25 /* below the alert's minimum drop, to see near misses */
 
 /* After settings_load(). Starts a new boot number, records why we reset
  * (hwinfo reset cause) and prints the log. */
@@ -28,8 +50,24 @@ void event_log_init(uint32_t reset_cause);
 /* Any thread; the flash write happens on the system work queue. */
 /* drop_cm: barometer height drop the check used (positive = down);
  * max_drop_cm: deepest point seen around the fall, for checking the windows.
- * Either is EV_NO_DROP if not measured. */
+ * Either is EV_NO_DROP if not measured.
+ * trig_ago_ms: how long before this entry the detector's trigger was, 0 if none. */
 void event_log_add(enum ev_kind kind, float score, float threshold, const float features[3],
-		   uint16_t still_std_mg, int16_t drop_cm, int16_t max_drop_cm);
+		   uint16_t still_std_mg, int16_t drop_cm, int16_t max_drop_cm,
+		   uint16_t trig_ago_ms);
+
+/* A new held pose: gravity direction (mg) and height (cm from the first pose of
+ * this boot, EV_NO_DROP if unknown), logged whenever the wrist has settled at a
+ * new angle. Printed as "EVPOSE" lines. */
+#define EV_POSE_LEN 64
+void event_log_pose(const int16_t mg[3], int16_t height_cm);
+
+/* Any thread, right after the event_log_add() of a checked FALL: gravity
+ * direction before the trigger and during the stillness check (mg), and the
+ * angle between them. Printed as an "EVTILT" line after that event. */
+void event_log_tilt(const int16_t pre_mg[3], const int16_t post_mg[3], int16_t deg);
+
+/* Any thread. A bin is EV_NO_DROP if the barometer had no data for it. */
+void event_log_trace(uint32_t trigger_ms, const int16_t cm[EV_TRACE_BINS]);
 
 void event_log_dump(void);

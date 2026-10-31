@@ -6,7 +6,7 @@
  * barometer_poll() every 20 ms from its acquisition thread. Here the LPS33
  * runs at 25 Hz with its low-pass filter on (ODR/9, ~2.8 Hz) and, after the
  * first second (filter settling), every sample goes into a timestamped ring
- * of SN_BARO_HISTORY heights (~10 s).
+ * of SN_BARO_HISTORY heights (~16 s).
  *
  * fall_task asks for the mean height in a window before the fall and one
  * after it; the difference is the drop it compares with
@@ -15,7 +15,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SN_BARO_HISTORY 256 /* samples kept, 10.2 s at 25 Hz */
+#define SN_BARO_HISTORY 400 /* samples kept, 16 s at 25 Hz: event_log's height trace needs 15.25 s */
 #define SN_BARO_ODR_HZ  25
 
 /* barometer_init() succeeded: the LPS33 answered and is sampling. */

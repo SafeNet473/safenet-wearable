@@ -308,7 +308,7 @@ int main(void)
 
 		LOG_ERR("fall detection OFF (%d); Button 1 SOS still works", err);
 		/* No USB during a test: keep it in the flash log, and LED1 stays on. */
-		event_log_add(EV_IMU_MISSING, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP);
+		event_log_add(EV_IMU_MISSING, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, 0);
 		dk_set_led_on(CONN_LED);
 	}
 	return 0;
