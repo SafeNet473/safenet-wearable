@@ -1,7 +1,7 @@
 #pragma once
 /* Detector event log in flash, for collecting data with no USB attached.
  *
- * Three rings of EVENT_LOG_LEN entries, so one kind can't push out another:
+ * Three rings, so one kind can't push out another:
  * classifier FALLs and what the checks made of them; barometer height changes
  * and stalls; ADLs scoring at least EV_ADL_MIN_SCORE (with CONFIG_SN_EVLOG_ADL).
  * Saved through settings (NVS) at most every EV_SAVE_DELAY_MS, so it survives a
@@ -11,7 +11,9 @@
  * needed; with a plain UART console, at boot. */
 #include <stdint.h>
 
-#define EVENT_LOG_LEN 32
+#define EV_FALL_LOG_LEN 48
+#define EV_BARO_LOG_LEN 24
+#define EV_ADL_LOG_LEN  24
 #define EV_SAVE_DELAY_MS 5000
 #define EV_ADL_MIN_SCORE -2.0 /* walking scores about -5: it would fill the ring */
 
@@ -28,6 +30,7 @@ enum ev_kind {
 	EV_FALL_ARM_DOWN = 9, /* classifier FALL, still, but the wrist ended near hanging */
 	EV_FALL_REPEAT = 10, /* passed every check, but soon after an alert: not sent again */
 	EV_IMU_STALL = 11,  /* no IMU samples for a while: no fall detection until they return */
+	EV_FALL_ARM_UP = 12, /* classifier FALL, but the arm was raised before it */
 };
 
 /* Height around a classifier FALL, in cm from the first bin (up = positive):

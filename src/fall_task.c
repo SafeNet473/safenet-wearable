@@ -46,7 +46,8 @@ static struct {
 
 /* Checks after a classifier FALL, ANDed (each one off when its setting is 0):
  *   stillness  std of |a| over the check (CONFIG_SN_FALL_CONFIRM_MS)
- *   gravity    wrist more than CONFIG_SN_FALL_HANG_MAX_DEG from arm hanging
+ *   gravity    wrist more than CONFIG_SN_FALL_HANG_MAX_DEG from arm hanging,
+ *              and no more than CONFIG_SN_FALL_PRE_MAX_DEG from it before the fall
  *   barometer  height drop >= CONFIG_SN_FALL_BARO_MIN_DROP_CM: mean height
  *              over [trigger - BARO_PRE_START_MS, trigger - BARO_PRE_END_MS]
  *              minus the mean over the last BARO_POST_MS of the check
@@ -438,10 +439,13 @@ static void confirm_sample(const AccelSample *a)
 	}
 	int16_t hang_deg = angle_deg(post_mg, hang_mg);
 	bool arm_down = CONFIG_SN_FALL_HANG_MAX_DEG > 0 && hang_deg <= CONFIG_SN_FALL_HANG_MAX_DEG;
+	int16_t pre_deg = confirm.have_pre ? angle_deg(confirm.pre_mg, hang_mg) : 0;
+	bool arm_up = CONFIG_SN_FALL_PRE_MAX_DEG > 0 && pre_deg > CONFIG_SN_FALL_PRE_MAX_DEG;
 	static int64_t last_alert_ms;
 	static bool alerted;
 	bool repeat = alerted && now - last_alert_ms < CONFIG_SN_FALL_REPEAT_S * 1000;
 	enum ev_kind kind = !still      ? EV_FALL_MOVING
+			    : arm_up    ? EV_FALL_ARM_UP
 			    : arm_down  ? EV_FALL_ARM_DOWN
 			    : !dropped  ? EV_FALL_NO_DROP
 			    : repeat    ? EV_FALL_REPEAT
@@ -452,19 +456,21 @@ static void confirm_sample(const AccelSample *a)
 		alerted = true;
 	}
 
-	LOG_INF("fall check: %d deg from arm hanging (min %d)", hang_deg,
-		CONFIG_SN_FALL_HANG_MAX_DEG);
+	LOG_INF("fall check: %d deg from arm hanging (min %d), %d before (max %d)", hang_deg,
+		CONFIG_SN_FALL_HANG_MAX_DEG, pre_deg, CONFIG_SN_FALL_PRE_MAX_DEG);
 
 	if (drop == EV_NO_DROP) {
 		LOG_INF("fall check: std=%u mg (max %u), baro drop n/a (min %d cm) -> %s",
 			std_mg, CONFIG_SN_FALL_STILL_MG, BARO_MIN_DROP_CM,
 			kind == EV_FALL ? "ALERT" : !still ? "moving, rejected"
+				: arm_up ? "arm up before, rejected"
 				: arm_down ? "arm down, rejected"
 				: repeat && dropped ? "repeat, not sent" : "no drop, rejected");
 	} else {
 		LOG_INF("fall check: std=%u mg (max %u), baro drop %d cm (max %d, min %d) -> %s",
 			std_mg, CONFIG_SN_FALL_STILL_MG, drop, max_drop, BARO_MIN_DROP_CM,
 			kind == EV_FALL ? "ALERT" : !still ? "moving, rejected"
+				: arm_up ? "arm up before, rejected"
 				: arm_down ? "arm down, rejected"
 				: repeat && dropped ? "repeat, not sent" : "no drop, rejected");
 	}

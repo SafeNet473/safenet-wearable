@@ -24,12 +24,16 @@ struct ev {
 
 enum { RING_FALL, RING_BARO, RING_ADL, RING_COUNT };
 
+static const uint32_t ring_len[RING_COUNT] = {EV_FALL_LOG_LEN, EV_BARO_LOG_LEN, EV_ADL_LOG_LEN};
+static const uint32_t ring_start[RING_COUNT] = {0, EV_FALL_LOG_LEN,
+						EV_FALL_LOG_LEN + EV_BARO_LOG_LEN};
+
 struct log_blob {
 	uint32_t total[RING_COUNT]; /* entries ever logged; index = total % LEN */
 	uint16_t boot;
 	uint16_t rsv;
 	uint32_t cause[16]; /* reset cause by boot % 16 */
-	struct ev ring[RING_COUNT][EVENT_LOG_LEN];
+	struct ev ring[EV_FALL_LOG_LEN + EV_BARO_LOG_LEN + EV_ADL_LOG_LEN];
 };
 /* An NVS value has to fit in one 4 kB sector. */
 BUILD_ASSERT(sizeof(struct log_blob) <= 3800);
@@ -54,7 +58,7 @@ struct tilt {
 	int16_t pre_mg[3], post_mg[3];
 	int16_t deg;
 };
-static struct tilt tilt_data[EVENT_LOG_LEN];
+static struct tilt tilt_data[EV_FALL_LOG_LEN];
 
 struct pose {
 	uint32_t t_ms;
@@ -74,7 +78,7 @@ static struct k_mutex lock;
 
 static int log_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
-	if (strcmp(name, "data") == 0 && len == sizeof(log_data)) {
+	if (strcmp(name, "data2") == 0 && len == sizeof(log_data)) {
 		return read_cb(cb_arg, &log_data, sizeof(log_data)) < 0 ? -EIO : 0;
 	}
 	if (strcmp(name, "pose") == 0 && len == sizeof(pose_data)) {
@@ -96,7 +100,7 @@ static void save_work_handler(struct k_work *work)
 	static struct log_blob copy;
 	static struct trace_blob trace_copy;
 	static uint32_t saved_traces;
-	static struct tilt tilt_copy[EVENT_LOG_LEN];
+	static struct tilt tilt_copy[EV_FALL_LOG_LEN];
 	static struct pose_blob pose_copy;
 	static uint32_t saved_poses;
 
@@ -108,7 +112,7 @@ static void save_work_handler(struct k_work *work)
 	pose_copy = pose_data;
 	k_mutex_unlock(&lock);
 
-	int err = settings_save_one("snlog/data", &copy, sizeof(copy));
+	int err = settings_save_one("snlog/data2", &copy, sizeof(copy));
 
 	if (err) {
 		LOG_ERR("save: %d", err);
@@ -142,7 +146,7 @@ void event_log_dump(void)
 	/* A copy: the printing takes seconds and must not block event_log_add(). */
 	static struct log_blob d;
 	static struct trace_blob tr;
-	static struct tilt ti[EVENT_LOG_LEN];
+	static struct tilt ti[EV_FALL_LOG_LEN];
 	static struct pose_blob po;
 	uint32_t next[RING_COUNT], left = 0;
 
@@ -156,10 +160,10 @@ void event_log_dump(void)
 	static const char *const kind_name[] = {"ADL", "FALL", "FALL_MOVING", "FALL_BUSY",
 						    "FALL_NO_DROP", "IMU_MISSING", "BARO_DROP",
 						    "BARO_RISE", "BARO_STALL", "FALL_ARM_DOWN",
-						    "FALL_REPEAT", "IMU_STALL"};
+						    "FALL_REPEAT", "IMU_STALL", "FALL_ARM_UP"};
 
 	for (int r = 0; r < RING_COUNT; r++) {
-		uint32_t n = MIN(d.total[r], EVENT_LOG_LEN);
+		uint32_t n = MIN(d.total[r], ring_len[r]);
 
 		next[r] = d.total[r] - n;
 		left += n;
@@ -182,14 +186,14 @@ void event_log_dump(void)
 			if (next[r] == d.total[r]) {
 				continue;
 			}
-			const struct ev *c = &d.ring[r][next[r] % EVENT_LOG_LEN];
+			const struct ev *c = &d.ring[ring_start[r] + next[r] % ring_len[r]];
 
 			if (!e || c->boot < e->boot || (c->boot == e->boot && c->t_ms < e->t_ms)) {
 				e = c;
 				from = r;
 			}
 		}
-		uint32_t slot = next[from] % EVENT_LOG_LEN;
+		uint32_t slot = next[from] % ring_len[from];
 
 		next[from]++;
 
@@ -295,7 +299,7 @@ void event_log_tilt(const int16_t pre_mg[3], const int16_t post_mg[3], int16_t d
 {
 	k_mutex_lock(&lock, K_FOREVER);
 
-	struct tilt *g = &tilt_data[(log_data.total[RING_FALL] - 1) % EVENT_LOG_LEN];
+	struct tilt *g = &tilt_data[(log_data.total[RING_FALL] - 1) % EV_FALL_LOG_LEN];
 
 	g->valid = true;
 	memcpy(g->pre_mg, pre_mg, sizeof(g->pre_mg));
@@ -343,9 +347,9 @@ void event_log_add(enum ev_kind kind, float score, float threshold, const float 
 
 	k_mutex_lock(&lock, K_FOREVER);
 	if (r == RING_FALL) {
-		tilt_data[log_data.total[r] % EVENT_LOG_LEN].valid = false;
+		tilt_data[log_data.total[r] % EV_FALL_LOG_LEN].valid = false;
 	}
-	log_data.ring[r][log_data.total[r] % EVENT_LOG_LEN] = (struct ev){
+	log_data.ring[ring_start[r] + log_data.total[r] % ring_len[r]] = (struct ev){
 		.t_ms = (uint32_t)k_uptime_get(),
 		.boot = log_data.boot,
 		.kind = kind,

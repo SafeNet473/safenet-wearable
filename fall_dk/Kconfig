@@ -25,11 +25,13 @@ config SN_FALL_CONFIRM_MS
 
 config SN_FALL_STILL_MG
 	int "Max std of |accel| during the stillness check (milli-g)"
-	default 500
+	default 300
 	help
 	  Was 250: on 2026-10-24 that rejected test falls where the person
 	  moved afterwards (real falls 50-212 mg, rejected 338-1763 mg). The
 	  barometer check now does most of the filtering.
+	  Was 500: on 2026-10-31 alerted falls stayed at or below 247 mg while
+	  five of eight false alarms from arm movements were 357-494 mg.
 
 config SN_FALL_HANG_MAX_DEG
 	int "Gravity check: reject a FALL ending this close to arm hanging (deg, 0 = off)"
@@ -39,9 +41,19 @@ config SN_FALL_HANG_MAX_DEG
 	  A dropped arm looks like a fall to the classifier, the stillness
 	  check and the barometer, but ends hanging. 2026-10-31 on the Pro
 	  Micro: arm drops ended 9-15 deg from hanging, held poses lying down
-	  73-111 deg, sitting and T pose 63-81 deg, real falls 18-36 deg. A second
-	  wearer's arm drops reached 25-26 deg and now alert: a missed fall
-	  costs more. No data: the check passes.
+	  73-111 deg, sitting and T pose 63-81 deg, real falls 18 deg or more. Raised-arm
+	  drops are left to SN_FALL_PRE_MAX_DEG. No data: the check passes.
+
+config SN_FALL_PRE_MAX_DEG
+	int "Gravity check: reject a FALL when the arm was raised this far from hanging before it (deg, 0 = off)"
+	range 0 180
+	default 60
+	help
+	  Measured 1-3 s before the trigger. A high five coming down starts with
+	  the arm up, a tested fall with it low. 2026-10-31 labeled runs: falls
+	  2-51 deg, punches and getting up 70-89 deg, raised-arm drops 99-107 deg.
+	  Misses a fall that starts with the arm raised (phone, walker). No data:
+	  the check passes.
 
 config SN_FALL_REPEAT_S
 	int "After an alert, don't alert again for this long (s, 0 = off)"
