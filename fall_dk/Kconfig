@@ -1,5 +1,27 @@
 menu "SafeNet wearable"
 
+config SN_EVLOG_SAVE_DELAY_MS
+	int "Batch diagnostic flash saves for this many milliseconds"
+	range 1000 60000
+	default 30000
+	help
+	  The first pending diagnostic schedules a save; later records join it
+	  without extending the deadline. Unsaved records are lost on power loss.
+	  Boot bookkeeping and Bluetooth counters have separate save paths.
+
+config SN_PERF_METRICS
+	bool "Report CPU, stack and acquisition metrics"
+	depends on CPU_LOAD && THREAD_ANALYZER
+	default n
+
+config SN_BARO_FIFO
+	bool "Batch barometer samples in its FIFO on IMU wakeups"
+	default y
+	help
+	  Use the LPS33 dynamic-stream FIFO at 25 Hz and drain it before the
+	  IMU FIFO. Removes the separate 20 ms barometer polling deadline.
+	  Disable for the original 20 ms status-poll comparison.
+
 config SN_WEARABLE_ID
 	int "Wearable ID (64-254)"
 	range 64 254

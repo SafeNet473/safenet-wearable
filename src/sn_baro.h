@@ -3,7 +3,8 @@
  *
  * Stands in for fall_algo/src/barometer.c (not built). fall_algo's imu_fifo.c
  * still drives it through barometer.h: barometer_init() when the IMU starts,
- * barometer_poll() every 20 ms from its acquisition thread. Here the LPS33
+ * barometer_poll() on IMU drains with CONFIG_SN_BARO_FIFO, otherwise every
+ * 20 ms from its acquisition thread. Here the LPS33
  * runs at 25 Hz with its low-pass filter on (ODR/9, ~2.8 Hz) and, after the
  * first second (filter settling), every sample goes into a timestamped ring
  * of SN_BARO_HISTORY heights (~16 s).
@@ -34,6 +35,7 @@ struct sn_baro_stats {
 	uint32_t max_gap_ms;  /* longest time between two kept samples since the last get */
 	/* sn_baro_mean_height() -ENODATA since boot, by reason */
 	uint32_t nodata_few, nodata_gap, nodata_edge;
+	uint32_t polls, fifo_batches, fifo_peak, fifo_overruns, fifo_recoveries;
 };
 
 /* Also resets max_gap_ms. */

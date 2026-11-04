@@ -1,5 +1,10 @@
 # high_sleep: make the wearable sleep as much as possible
 
+For the staged changes prepared on 2026-11-05 (measurement alignment,
+30-second diagnostic batching, logging stack and optional profiling), see
+[SYSTEM_TUNING.md](SYSTEM_TUNING.md). The measurements below describe the
+earlier interrupt implementation.
+
 Branch `high_sleep` (from `fall-alert` at `8a66c88`) in anchors_test. Work only
 here, so `fall-alert` and `voice-mesh` keep the firmware that works today. Merge
 back only once power and fall detection are verified (section 6).

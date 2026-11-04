@@ -246,7 +246,7 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
         atomic_inc(&worker_cycles);
         report_requested_diagnostics();
         int64_t now = k_uptime_get();
-        if (barometer_ready && now >= next_barometer_poll) {
+        if (!IS_ENABLED(CONFIG_SN_BARO_FIFO) && barometer_ready && now >= next_barometer_poll) {
             next_barometer_poll = now + BAROMETER_POLL_MS;
             barometer_poll();
         }
@@ -254,7 +254,7 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
             /* Woken only for the barometer: leave the FIFO filling, or it
              * would never reach the threshold and INT1 would never fire. */
             int64_t wake = fifo_deadline;
-            if (barometer_ready && next_barometer_poll < wake) {
+            if (!IS_ENABLED(CONFIG_SN_BARO_FIFO) && barometer_ready && next_barometer_poll < wake) {
                 wake = next_barometer_poll;
             }
             if (k_sem_take(&fifo_irq, K_TIMEOUT_ABS_MS(wake)) == 0) {
@@ -268,6 +268,11 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
         }
         fifo_due = false;
         fifo_deadline = k_uptime_get() + IRQ_FALLBACK_MS;
+        if (IS_ENABLED(CONFIG_SN_BARO_FIFO) && barometer_ready) {
+            /* Fill pressure history before releasing IMU samples to the
+             * detector. Same owner for both sensors; no additional wire. */
+            barometer_poll();
+        }
         if (drain_fifo() != 0) {
             atomic_inc(&bus_errors);
             /* An incomplete read makes stream continuity uncertain. */

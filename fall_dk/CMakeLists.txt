@@ -18,6 +18,10 @@ list(FILTER fall_sources EXCLUDE REGEX "/(main|barometer|imu_fifo)\\.c$")
 set_source_files_properties(${fall_sources} PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 
 target_sources(app PRIVATE src/main.c src/fall_task.c src/event_log.c src/sn_baro.c src/imu_fifo.c
-                   ${fall_sources})
+                   src/sample_clock_test.c ${fall_sources})
 # safenet_proto.h lives at the repo root.
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${FALL_ALGO}/src)
+
+if(CONFIG_SN_PERF_METRICS)
+  target_sources(app PRIVATE src/profile_metrics.c)
+endif()
