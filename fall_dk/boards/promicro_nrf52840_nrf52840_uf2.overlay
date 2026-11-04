@@ -1,10 +1,13 @@
 /* Pro Micro nRF52840 (UF2 bootloader): i2c1 stays on the board's default
- * pins (P1.04 SDA / P1.06 SCL), LSM6DSO INT1 on P0.24. Sensors in
+ * pins (P1.04 SDA / P1.06 SCL), LSM6DSO INT1 on P0.11. Sensors in
  * ../fall_sensors.overlay. Only the board's LED (P0.15) is used, as LED1;
  * the LEDs on P0.17/P0.20 aren't in the devicetree, so LED2-4 do nothing,
  * and there are no SOS/clear buttons yet. Console is USB CDC ACM. */
 &i2c1 {
 	st_lsm6dso@6a {
-		irq-gpios = <&gpio0 24 GPIO_ACTIVE_HIGH>;
+		/* INT1 on P0.11 (D7). Not P0.24: on this board a wire there lit a
+		 * red LED and stopped the IMU (2026-11-04), and LE Audio needs
+		 * P0.20/P0.22/P0.24/P1.00 for the mic and amp. */
+		irq-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
 	};
 };

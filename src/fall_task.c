@@ -9,6 +9,7 @@
 #include "acquisition.h"
 #include "fall_selftest.h"
 #include "imu_fifo.h"
+#include "imu_fifo_irq.h"
 #include "fall_task.h"
 #include "event_log.h"
 #include "sn_baro.h"
@@ -571,11 +572,14 @@ static void report(void)
 		return;
 	}
 	ImuFifoStats st;
+	long irq, irq_timeout;
 
 	imu_fifo_get_stats(&st);
-	LOG_INF("in=%u out=%u triggers=%u falls=%u adl=%u resets=%u bus_err=%ld ovr=%ld drops=%ld",
+	imu_fifo_get_irq_stats(&irq, &irq_timeout);
+	LOG_INF("in=%u out=%u triggers=%u falls=%u adl=%u resets=%u bus_err=%ld ovr=%ld drops=%ld "
+		"irq=%ld irq_timeout=%ld peak=%ld",
 		wf.in, wf.out, wf.triggers, wf.falls, wf.adl, wf.resets,
-		st.bus_errors, st.overruns, st.queue_drops);
+		st.bus_errors, st.overruns, st.queue_drops, irq, irq_timeout, st.peak_entries);
 	wf.last_report = now;
 }
 
