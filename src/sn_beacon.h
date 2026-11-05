@@ -1,24 +1,25 @@
 #pragma once
 /* Wearable -> anchors: the SafeNet beacon.
  *
- * Advertises sn_adv_t {SN_COMPANY_ID, CONFIG_SN_WEARABLE_ID, event_seq} as
- * manufacturer data every SN_BEACON_INTERVAL_MS. Every anchor in range hears
- * each packet with its passive scan and reports RSSI sightings, so the root
- * locates the wearable without any connection.
+ * Advertises sn_adv_t {SN_COMPANY_ID, CONFIG_SN_WEARABLE_ID, event_seq,
+ * event_kind} as manufacturer data every SN_BEACON_INTERVAL_MS. Every anchor in
+ * range hears each packet with its passive scan and reports RSSI sightings, so
+ * the root locates the wearable without any connection.
  *
- * The advertising is connectable (ADV_IND) only so that an anchor can connect
- * on demand for a voice stream; a passive scan reads ADV_IND the same as a
- * non-connectable packet. While connected the beacon keeps advertising,
- * non-connectable (one connection slot), so location keeps working during a
- * call.
+ * Non-connectable by default. sn_alarm.h makes it connectable only during an
+ * alarm, so nothing can connect to a wearable that hasn't raised one. Reminders
+ * from the root would need another look at this; they aren't planned yet.
  *
- * event_seq says "something happened": sn_beacon_event() bumps it (fall,
- * SOS button) and advertises fast for SN_BEACON_BURST_MS so every anchor in
- * range catches several copies; the root de-duplicates on the seq. It is
- * persisted (settings) so it never goes backwards across a reboot.
+ * While a CIS is up the beacon stops, to give the radio to the call: roaming is
+ * not a goal, and sn_calls.h pins the anchor. It restarts fast the moment the
+ * link is lost, which also tells the anchors where the wearable is.
  *
- * sn_adv_t still names the field conn_cnt; it becomes event_seq when this is
- * implemented. */
+ * event_seq says "something happened": sn_beacon_event() bumps it and advertises
+ * fast for SN_BEACON_BURST_MS so every anchor in range catches several copies;
+ * the root de-duplicates on the seq. It is persisted (settings) so it never goes
+ * backwards across a reboot.
+ *
+ * sn_adv_t still has conn_cnt, which nothing needs once this is implemented. */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -31,12 +32,16 @@
 int sn_beacon_start(void);
 int sn_beacon_stop(void);
 
-/* Bumps event_seq, saves it and starts a fast burst. Safe from any thread
- * (the flash write and advertising update run in the system work queue).
- * Returns the new event_seq. */
-uint16_t sn_beacon_event(void);
+/* Bumps event_seq with this enum sn_event_kind, saves it and starts a fast
+ * burst. Safe from any thread (the flash write and advertising update run in the
+ * system work queue). Returns the new event_seq. */
+uint16_t sn_beacon_event(uint8_t kind);
 
 uint16_t sn_beacon_event_seq(void);
 
-/* True while an anchor is connected (voice); the beacon still advertises. */
-bool sn_beacon_connected(void);
+/* Advertise at SN_BEACON_BURST_INT_MS for ms from now, with no new event: at a
+ * fall candidate, and while waiting for a lost link to come back. */
+void sn_beacon_fast(uint32_t ms);
+
+/* Whether an anchor may connect. Takes effect at once. */
+void sn_beacon_set_connectable(bool connectable);
