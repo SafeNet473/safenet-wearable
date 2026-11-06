@@ -169,7 +169,7 @@ static int imu_init(void)
 			int err = device_init(imu);
 
 			LOG_INF("IMU answered on try %d, driver init %d", i, err);
-			return err;
+			return err == -EALREADY ? 0 : err; /* started on an earlier retry */
 		}
 		k_sleep(K_MSEC(100));
 	}
@@ -206,6 +206,33 @@ static void scan_handler(struct k_work *w)
 	i2c_scan();
 }
 static K_WORK_DELAYABLE_DEFINE(scan_work, scan_handler);
+
+/* The IMU missed the boot check: keep trying in the background, so a slow or
+ * flaky start doesn't leave fall detection off until the next reboot. */
+#define IMU_RETRY_S 5
+
+static const struct fall_task_cbs fall_cbs = {
+	.fall = on_fall,
+	.imu_fall = on_imu_fall,
+	.rejected = on_rejected,
+};
+
+static void imu_retry_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(imu_retry_work, imu_retry_handler);
+
+static void imu_retry_handler(struct k_work *w)
+{
+	int err = imu_init();
+
+	if (!err) {
+		err = fall_task_start(&fall_cbs);
+	}
+	if (err) {
+		k_work_reschedule(&imu_retry_work, K_SECONDS(IMU_RETRY_S));
+		return;
+	}
+	LOG_WRN("fall detection on (IMU answered after boot)");
+}
 
 /* ---- Touch -------------------------------------------------------------- */
 
@@ -276,12 +303,6 @@ int main(void)
 	}
 
 	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */
-	static const struct fall_task_cbs fall_cbs = {
-		.fall = on_fall,
-		.imu_fall = on_imu_fall,
-		.rejected = on_rejected,
-	};
-
 	err = imu_init();
 	if (!err) {
 		err = fall_task_start(&fall_cbs);
@@ -289,8 +310,10 @@ int main(void)
 	if (err) {
 		static const float none[3];
 
-		LOG_ERR("fall detection OFF (%d); red still works", err);
+		LOG_ERR("fall detection OFF (%d) for now: retrying every %d s; red still works",
+			err, IMU_RETRY_S);
 		event_log_add(EV_IMU_MISSING, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, 0);
+		k_work_reschedule(&imu_retry_work, K_SECONDS(IMU_RETRY_S));
 	} else {
 		LOG_INF("fall detection on");
 	}
