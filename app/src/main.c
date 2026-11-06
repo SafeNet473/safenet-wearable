@@ -79,6 +79,37 @@ static size_t audio_capture(int16_t *pcm, size_t n)
 	return n;
 }
 
+/* ---- Sensor power -------------------------------------------------------- */
+
+#if defined(CONFIG_BOARD_PROMICRO_NRF52840)
+#include <zephyr/init.h>
+#include <zephyr/drivers/gpio.h>
+
+/* nice!nano / Pro Micro: the VCC pin goes through a switch, on while P0.13 is
+ * low (ZMK's ext-power default, as in touch_test). Left floating it was half
+ * on: VCC measured 2.2 V, 1.8 V with the barometer added, too low for the I2C
+ * lines to read high at the nRF's 3.3 V, so the sensors seemed to vanish
+ * (2026-11-06). The IMU, barometer, touch sensor and mic all run from VCC.
+ * Before any sensor starts. */
+static int vcc_on(void)
+{
+	const struct device *gpio0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
+
+	if (!device_is_ready(gpio0)) {
+		return -ENODEV;
+	}
+	gpio_pin_configure(gpio0, 13, GPIO_OUTPUT_LOW);
+	k_busy_wait(20000); /* let the sensors power up */
+	return 0;
+}
+/* After the GPIO driver, before I2C and the sensors. */
+#define VCC_ON_PRIORITY 45
+BUILD_ASSERT(VCC_ON_PRIORITY > CONFIG_GPIO_INIT_PRIORITY &&
+	     VCC_ON_PRIORITY < CONFIG_I2C_INIT_PRIORITY &&
+	     VCC_ON_PRIORITY < CONFIG_SENSOR_INIT_PRIORITY);
+SYS_INIT(vcc_on, POST_KERNEL, VCC_ON_PRIORITY);
+#endif
+
 /* ---- Fall detection ---------------------------------------------------- */
 
 static void on_fall(float score, float threshold)
