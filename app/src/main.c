@@ -9,6 +9,7 @@
  *   r  red: SOS, call after SN_GRACE_SOS_MS
  *   g  green: cancel during the grace period
  *   s  status: alarm, call, RSSI of the anchor, TX power
+ *   i  scan i2c1 (also once, 3 s after boot): expect 0x5c LPS33, 0x6a LSM6DSO
  * Test keys:
  *   + / -  step this end's TX power (beacon and link) up or down
  *   =      back to the configured normal/alarm power
@@ -109,7 +110,18 @@ static int imu_init(void)
 	const struct i2c_dt_spec bus = I2C_DT_SPEC_GET(DT_INST(0, st_lsm6dso));
 	uint8_t id = 0;
 
+	/* A sensor left mid-transfer (a reset, a power dip) can hold SDA low until
+	 * it sees clocks: on 2026-11-06 the IMU failed this check at every boot,
+	 * then answered a bus scan seconds later. Clock the bus free first, and
+	 * again halfway. */
 	for (int i = 1; i <= 30; i++) {
+		if (i == 1 || i == 15) {
+			int rerr = i2c_recover_bus(bus.bus);
+
+			if (rerr && rerr != -ENOSYS) {
+				LOG_WRN("i2c bus recovery: %d", rerr);
+			}
+		}
 		if (i2c_reg_read_byte_dt(&bus, LSM6DSO_WHO_AM_I, &id) == 0 && id == LSM6DSO_ID) {
 			int err = device_init(imu);
 
@@ -121,6 +133,36 @@ static int imu_init(void)
 	LOG_ERR("IMU not answering after 3 s (last WHO_AM_I 0x%02x)", id);
 	return -ENODEV;
 }
+
+/* Every address on the fall sensors' bus that acknowledges a 1-byte read. */
+static void i2c_scan(void)
+{
+	const struct device *bus = DEVICE_DT_GET(DT_BUS(DT_INST(0, st_lsm6dso)));
+	char found[96] = "";
+	size_t len = 0;
+	int n = 0;
+
+	if (!device_is_ready(bus)) {
+		LOG_ERR("i2c scan: bus not ready");
+		return;
+	}
+	for (uint8_t a = 0x08; a <= 0x77; a++) {
+		uint8_t b;
+
+		if (i2c_read(bus, &b, 1, a) == 0) {
+			n++;
+			len += snprintk(found + len, sizeof(found) - len, " 0x%02x", a);
+		}
+	}
+	LOG_WRN("i2c scan: %d device(s):%s (expect 0x5c LPS33, 0x6a LSM6DSO)", n,
+		n ? found : " none");
+}
+
+static void scan_handler(struct k_work *w)
+{
+	i2c_scan();
+}
+static K_WORK_DELAYABLE_DEFINE(scan_work, scan_handler);
 
 /* ---- Touch -------------------------------------------------------------- */
 
@@ -193,7 +235,9 @@ int main(void)
 	} else {
 		LOG_INF("fall detection on");
 	}
-	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status", CONFIG_SN_WEARABLE_ID);
+	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan",
+		CONFIG_SN_WEARABLE_ID);
+	k_work_schedule(&scan_work, K_SECONDS(3)); /* after the USB console is up */
 
 	console_init();
 	while (1) {
@@ -238,6 +282,9 @@ int main(void)
 		case '=':
 			LOG_WRN("TX power back to configured levels");
 			sn_alarm_set_tx_override(INT8_MIN);
+			break;
+		case 'i':
+			i2c_scan();
 			break;
 		case 'x':
 			LOG_WRN("dropping the link (test)");
