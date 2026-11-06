@@ -213,7 +213,23 @@ static struct sn_touch touch;
 static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *user)
 {
 	static const char *const names[] = {"PRESS", "HOLD", "RELEASE"};
+	static uint32_t window_ms, in_window, suppressed;
+	uint32_t now = k_uptime_get_32();
 
+	/* A floating or faulty sensor can toggle dozens of times a second: log at
+	 * most 10 events per second so it can't swamp the console. */
+	if (now - window_ms >= 1000) {
+		if (suppressed) {
+			LOG_WRN("touch: %u events not logged in the last second (sensor "
+				"chattering? check its power)", suppressed);
+		}
+		window_ms = now;
+		in_window = suppressed = 0;
+	}
+	if (++in_window > 10) {
+		suppressed++;
+		return;
+	}
 	LOG_INF("touch %s held=%u ms%s", names[evt->type], evt->held_ms,
 		evt->recal ? " (recalibration)" : "");
 }

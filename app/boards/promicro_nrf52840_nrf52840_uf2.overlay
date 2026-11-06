@@ -29,12 +29,15 @@
 	};
 };
 
-/* AT42QT1010 OUT on P1.15: push-pull, high while touched. */
+/* AT42QT1010 OUT on P1.15: push-pull, high while touched. The pull-down only
+ * matters when the sensor is unpowered: the pin then reads "not touched"
+ * instead of chattering (2026-11-06: about 28 presses a second, with the
+ * sensor on a dead breadboard rail). */
 / {
 	touch {
 		compatible = "gpio-keys";
 		touch0: touch_0 {
-			gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio1 15 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
 			label = "AT42QT1010 OUT";
 		};
 	};
