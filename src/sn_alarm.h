@@ -24,6 +24,8 @@
  * grace period is silent. Falls and clips need no change to the rest of the path. */
 #include <stdint.h>
 
+#include "sn_call.h"
+
 /* Give up answering a lost link after this long. Starting value. */
 #define SN_ALARM_RELINK_S 60
 
@@ -34,8 +36,10 @@ enum sn_alarm_state {
 	SN_ALARM_LIVE      = 3,
 };
 
-/* Call after sn_call_init() and sn_clips_init(). Returns 0 or a negative errno. */
+/* Call before sn_call_init(), whose state callback must be
+ * sn_alarm_call_state_cb(). Returns 0 or a negative errno. */
 int sn_alarm_init(void);
+sn_call_state_cb_t sn_alarm_call_state_cb(void);
 
 /* From struct fall_task_cbs. fall_rejected is a new callback for a candidate
  * that failed its checks. */

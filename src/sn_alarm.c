@@ -1,0 +1,165 @@
+/* Wearable alarm: see sn_alarm.h. First version: buttons only, silent grace. */
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+
+#include "safenet_proto.h"
+#include "sn_alarm.h"
+#include "sn_beacon.h"
+#include "sn_call.h"
+
+LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
+
+#define RELINK_FAST_MS 10000
+
+static K_MUTEX_DEFINE(lock);
+static enum sn_alarm_state st;
+static uint8_t kind;
+
+static void set_state(enum sn_alarm_state s)
+{
+	static const char *const name[] = {"IDLE", "CANDIDATE", "GRACE", "LIVE"};
+
+	if (st != s) {
+		LOG_WRN("alarm %s -> %s", name[st], name[s]);
+		st = s;
+	}
+}
+
+static void grace_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(grace_work, grace_handler);
+static void relink_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(relink_work, relink_handler);
+
+/* Lock held. */
+static void go_idle(void)
+{
+	k_work_cancel_delayable(&grace_work);
+	k_work_cancel_delayable(&relink_work);
+	sn_call_reset();
+	sn_beacon_set_connectable(false);
+	sn_beacon_start();
+	set_state(SN_ALARM_IDLE);
+}
+
+/* Lock held. */
+static void go_live(void)
+{
+	k_work_cancel_delayable(&grace_work);
+	sn_call_go_live();
+	set_state(SN_ALARM_LIVE);
+	if (sn_call_state() != SN_CALL_LIVE) {
+		/* No anchor yet: don't wait for one forever. */
+		k_work_reschedule(&relink_work, K_SECONDS(SN_ALARM_RELINK_S));
+	}
+}
+
+static void grace_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_GRACE) {
+		go_live();
+	}
+	k_mutex_unlock(&lock);
+}
+
+static void relink_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_LIVE && sn_call_state() != SN_CALL_LIVE) {
+		LOG_WRN("no anchor came back in %d s", SN_ALARM_RELINK_S);
+		go_idle();
+	}
+	k_mutex_unlock(&lock);
+}
+
+/* sn_call state changes, from the BT thread: only start work from here. */
+static void on_call(enum sn_call_state cs)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	switch (cs) {
+	case SN_CALL_PROBING:
+	case SN_CALL_LIVE:
+		k_work_cancel_delayable(&relink_work);
+		(void)sn_beacon_stop(); /* the radio is the call's now */
+		break;
+	case SN_CALL_LOST:
+	case SN_CALL_MOVING:
+		if (st == SN_ALARM_GRACE || st == SN_ALARM_LIVE) {
+			sn_beacon_set_connectable(true);
+			sn_beacon_start();
+			sn_beacon_fast(RELINK_FAST_MS);
+			if (st == SN_ALARM_LIVE) {
+				k_work_reschedule(&relink_work, K_SECONDS(SN_ALARM_RELINK_S));
+			}
+		}
+		break;
+	case SN_CALL_ENDED:
+		if (st != SN_ALARM_IDLE) {
+			LOG_WRN("call ended by the root");
+			go_idle();
+		}
+		break;
+	default:
+		break;
+	}
+	k_mutex_unlock(&lock);
+}
+
+static void start_alarm(uint8_t k, uint32_t grace_ms)
+{
+	kind = k;
+	(void)sn_beacon_event(k);
+	sn_beacon_set_connectable(true);
+	sn_beacon_start();
+	set_state(SN_ALARM_GRACE);
+	k_work_reschedule(&grace_work, K_MSEC(grace_ms));
+}
+
+int sn_alarm_init(void)
+{
+	return 0;
+}
+
+void sn_alarm_fall_candidate(void) {}
+void sn_alarm_fall_rejected(void) {}
+
+void sn_alarm_fall_confirmed(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_IDLE) {
+		start_alarm(SN_EVT_FALL, SN_GRACE_FALL_MS);
+	}
+	k_mutex_unlock(&lock);
+}
+
+void sn_alarm_red_pressed(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_IDLE) {
+		start_alarm(SN_EVT_SOS, SN_GRACE_SOS_MS);
+	} else if (st == SN_ALARM_GRACE && kind == SN_EVT_FALL) {
+		go_live(); /* asked for help: no point waiting */
+	}
+	k_mutex_unlock(&lock);
+}
+
+void sn_alarm_green_pressed(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_GRACE || st == SN_ALARM_CANDIDATE) {
+		LOG_WRN("cancelled");
+		(void)sn_beacon_event(SN_EVT_CANCEL);
+		go_idle();
+	}
+	k_mutex_unlock(&lock);
+}
+
+enum sn_alarm_state sn_alarm_state(void)
+{
+	return st;
+}
+
+sn_call_state_cb_t sn_alarm_call_state_cb(void)
+{
+	return on_call;
+}
