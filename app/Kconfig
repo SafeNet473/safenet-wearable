@@ -71,6 +71,14 @@ menu "Fall detection"
 rsource "../wearable/Kconfig.fall"
 endmenu
 
+config SN_REMOTE_CALL
+	bool "Test: answer calls the root starts"
+	help
+	  Walk tests only. The wearable stays connectable while idle, and a call
+	  the root opens (root console "call <id>", or the dashboard's Call
+	  button) runs an SOS grace and then goes live, with no alert raised.
+	  Leave off in anything worn for real.
+
 config SN_WEARABLE_VOICE
 	bool
 	default y

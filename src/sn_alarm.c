@@ -11,6 +11,12 @@ LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 
 #define RELINK_FAST_MS 10000
 
+/* Test builds only (CONFIG_SN_REMOTE_CALL): stay connectable while idle and
+ * answer a call the root starts ("call <id>" on the root console, or the
+ * dashboard's Call button), for walk tests away from a serial cable. A product
+ * wearable stays silent until the wearer raises an alert. */
+#define REMOTE_CALL IS_ENABLED(CONFIG_SN_REMOTE_CALL)
+
 static K_MUTEX_DEFINE(lock);
 static enum sn_alarm_state st;
 static uint8_t kind;
@@ -53,7 +59,7 @@ static void go_idle(void)
 	k_work_cancel_delayable(&relink_work);
 	sn_call_reset();
 	sn_beacon_link(false);
-	sn_beacon_set_connectable(false);
+	sn_beacon_set_connectable(REMOTE_CALL);
 	sn_beacon_start();
 	set_state(SN_ALARM_IDLE);
 }
@@ -98,6 +104,14 @@ static void on_call(enum sn_call_state cs)
 	case SN_CALL_LIVE:
 		k_work_cancel_delayable(&relink_work);
 		sn_beacon_link(true); /* quiet once any alert burst is done */
+		if (REMOTE_CALL && st == SN_ALARM_IDLE) {
+			/* The root called us. Run an SOS grace, as the root does, but
+			 * raise no alert: the event number stays where it is. */
+			LOG_WRN("call from the root");
+			kind = SN_EVT_SOS;
+			set_state(SN_ALARM_GRACE);
+			k_work_reschedule(&grace_work, K_MSEC(SN_GRACE_SOS_MS));
+		}
 		break;
 	case SN_CALL_LOST:
 	case SN_CALL_MOVING:
@@ -137,6 +151,10 @@ int sn_alarm_init(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
 	apply_power();
+	if (REMOTE_CALL) {
+		LOG_WRN("remote call test build: connectable while idle");
+		sn_beacon_set_connectable(true);
+	}
 	k_mutex_unlock(&lock);
 	return 0;
 }
