@@ -1,5 +1,13 @@
 menu "SafeNet wearable (voice, buttons only)"
 
+config SN_COMPANY_ID
+	hex "Manufacturer ID in the beacon (0xFFFF = SafeNet default)"
+	range 0x0000 0xFFFF
+	default 0xFFFF
+	help
+	  Anchors only hear wearables with their own value. Use another one
+	  (e.g. 0xFFFE) for bench tests near a running SafeNet system.
+
 config SN_WEARABLE_ID
 	int "Wearable ID (64-254)"
 	range 64 254
