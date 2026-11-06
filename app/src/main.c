@@ -10,6 +10,7 @@
  *   g  green: cancel during the grace period
  *   s  status: alarm, call, RSSI of the anchor, TX power
  *   i  scan i2c1 (also once, 3 s after boot): expect 0x5c LPS33, 0x6a LSM6DSO
+ *   v  flip P0.13 (the VCC switch) between low and high, to measure VCC
  * Test keys:
  *   + / -  step this end's TX power (beacon and link) up or down
  *   =      back to the configured normal/alarm power
@@ -85,12 +86,22 @@ static size_t audio_capture(int16_t *pcm, size_t n)
 #include <zephyr/init.h>
 #include <zephyr/drivers/gpio.h>
 
-/* nice!nano / Pro Micro: the VCC pin goes through a switch, on while P0.13 is
- * low (ZMK's ext-power default, as in touch_test). Left floating it was half
- * on: VCC measured 2.2 V, 1.8 V with the barometer added, too low for the I2C
- * lines to read high at the nRF's 3.3 V, so the sensors seemed to vanish
- * (2026-11-06). The IMU, barometer, touch sensor and mic all run from VCC.
- * Before any sensor starts. */
+/* Pro Micro: the VCC pin goes through a switch controlled by P0.13. On the bench
+ * wearable it is on while P0.13 is HIGH (CONFIG_SN_VCC_ON_HIGH); touch_test's
+ * note says low for a nice!nano. With it low or floating, VCC measured 0.9-2.2 V
+ * (leakage through the sensors from driven pins), too low for the I2C lines to
+ * read high at the nRF's 3.3 V, so the sensors seemed to vanish (2026-11-06).
+ * The IMU, barometer, touch sensor and mic all run from VCC. Before any sensor
+ * starts. */
+static int vcc_level; /* P0.13 as driven */
+
+static void vcc_set(int level)
+{
+	vcc_level = level;
+	gpio_pin_configure(DEVICE_DT_GET(DT_NODELABEL(gpio0)), 13,
+			   level ? GPIO_OUTPUT_HIGH : GPIO_OUTPUT_LOW);
+}
+
 static int vcc_on(void)
 {
 	const struct device *gpio0 = DEVICE_DT_GET(DT_NODELABEL(gpio0));
@@ -98,7 +109,7 @@ static int vcc_on(void)
 	if (!device_is_ready(gpio0)) {
 		return -ENODEV;
 	}
-	gpio_pin_configure(gpio0, 13, GPIO_OUTPUT_LOW);
+	vcc_set(IS_ENABLED(CONFIG_SN_VCC_ON_HIGH));
 	k_busy_wait(20000); /* let the sensors power up */
 	return 0;
 }
@@ -317,6 +328,12 @@ int main(void)
 		case 'i':
 			i2c_scan();
 			break;
+#if defined(CONFIG_BOARD_PROMICRO_NRF52840)
+		case 'v':
+			vcc_set(!vcc_level);
+			LOG_WRN("P0.13 (VCC switch) now %s: measure VCC", vcc_level ? "HIGH" : "LOW");
+			break;
+#endif
 		case 'x':
 			LOG_WRN("dropping the link (test)");
 			sn_call_test_drop();

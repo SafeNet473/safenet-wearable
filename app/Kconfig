@@ -35,6 +35,13 @@ config SN_TX_POWER_ALARM_DBM
 	range -40 8
 	default 8
 
+config SN_VCC_ON_HIGH
+	bool "Pro Micro: VCC switch is on with P0.13 high"
+	default y
+	help
+	  On the bench wearable VCC is on while P0.13 is high. Turn this off
+	  for a board where low switches it on (nice!nano).
+
 config SN_SPEAKER_ATTEN_DB
 	int "Speaker attenuation (dB)"
 	range 0 40
