@@ -52,3 +52,9 @@ void sn_alarm_red_pressed(void);
 void sn_alarm_green_pressed(void);
 
 enum sn_alarm_state sn_alarm_state(void);
+
+/* TX power: CONFIG_SN_TX_POWER_NORMAL_DBM for the idle beacon, _ALARM_DBM for
+ * the beacon during an alarm and for the link. A test override (INT8_MIN to
+ * clear) replaces both. sn_alarm_tx_dbm() is the link's current level. */
+void sn_alarm_set_tx_override(int8_t dbm);
+int8_t sn_alarm_tx_dbm(void);

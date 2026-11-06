@@ -10,9 +10,11 @@
  * alarm, so nothing can connect to a wearable that hasn't raised one. Reminders
  * from the root would need another look at this; they aren't planned yet.
  *
- * While a CIS is up the beacon stops, to give the radio to the call: roaming is
- * not a goal, and sn_calls.h pins the anchor. It restarts fast the moment the
- * link is lost, which also tells the anchors where the wearable is.
+ * While a link is up the beacon stops, to give the radio to the call: roaming
+ * is not a goal, and sn_calls.h pins the anchor. An alert burst still running
+ * when the link comes up finishes first, non-connectable, so every anchor in
+ * range hears the new event_seq. It restarts fast the moment the link is lost,
+ * which also tells the anchors where the wearable is.
  *
  * event_seq says "something happened": sn_beacon_event() bumps it and advertises
  * fast for SN_BEACON_BURST_MS so every anchor in range catches several copies;
@@ -45,3 +47,9 @@ void sn_beacon_fast(uint32_t ms);
 
 /* Whether an anchor may connect. Takes effect at once. */
 void sn_beacon_set_connectable(bool connectable);
+
+/* An anchor's link came up or went down (from sn_call's state changes). */
+void sn_beacon_link(bool up);
+
+/* Advertising TX power, dBm; the controller picks the nearest level. */
+void sn_beacon_set_tx_power(int8_t dbm);

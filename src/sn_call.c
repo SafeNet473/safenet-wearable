@@ -15,6 +15,7 @@
 #include "safenet_proto.h"
 #include "sn_call.h"
 #include "voice_crypto.h"
+#include "sn_txpower.h"
 
 LOG_MODULE_REGISTER(sn_call, LOG_LEVEL_INF);
 
@@ -49,6 +50,20 @@ static volatile enum sn_call_state state;
 static uint16_t tx_seq, probe_counter;
 static volatile uint16_t rx_ok, rx_missing;
 static struct sn_call_stats stats;
+static volatile int8_t link_dbm = 8;
+static volatile int8_t sel_conn = SN_TXP_NONE;
+static volatile bool test_drop;
+
+/* Power changes send HCI commands, which can't wait in a BT callback. */
+static void txp_handler(struct k_work *w)
+{
+	int8_t sel;
+
+	if (conn_ref && sn_txp_conn(conn_ref, link_dbm, &sel) == 0) {
+		sel_conn = sel;
+	}
+}
+static K_WORK_DEFINE(txp_work, txp_handler);
 
 static void set_state(enum sn_call_state st)
 {
@@ -100,6 +115,7 @@ static void iso_connected(struct bt_iso_chan *chan)
 		k_sem_give(&tx_slots);
 	}
 	set_state(atomic_get(&live) ? SN_CALL_LIVE : SN_CALL_PROBING);
+	k_work_submit(&txp_work);
 }
 
 static void iso_disconnected(struct bt_iso_chan *chan, uint8_t reason)
@@ -235,7 +251,9 @@ static void connected(struct bt_conn *conn, uint8_t err)
 		return;
 	}
 	conn_ref = bt_conn_ref(conn);
+	sel_conn = SN_TXP_NONE;
 	LOG_INF("anchor connected");
+	k_work_submit(&txp_work);
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -247,7 +265,10 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	conn_ref = NULL;
 	cis_up = false;
 	LOG_INF("anchor disconnected: 0x%02x", reason);
-	if (reason == SN_VOICE_DISC_ENDED) {
+	if (test_drop) {
+		test_drop = false;
+		set_state(SN_CALL_LOST); /* the 'x' test: act as if the radio dropped */
+	} else if (reason == SN_VOICE_DISC_ENDED) {
 		set_state(SN_CALL_ENDED);
 	} else if (reason == SN_VOICE_DISC_MOVING) {
 		set_state(SN_CALL_MOVING);
@@ -306,6 +327,38 @@ void sn_call_reset(void)
 	rx_ok = rx_missing = 0;
 	stats.relinks = 0;
 	set_state(SN_CALL_IDLE);
+}
+
+void sn_call_set_tx_power(int8_t dbm)
+{
+	link_dbm = dbm;
+	k_work_submit(&txp_work);
+}
+
+int sn_call_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q)
+{
+	struct bt_conn *c = conn_ref ? bt_conn_ref(conn_ref) : NULL;
+	int err = -ENOTCONN;
+
+	*rssi = 0;
+	if (c) {
+		err = sn_txp_rssi(c, rssi);
+		bt_conn_unref(c);
+	}
+	*conn_dbm = sel_conn;
+	memset(q, 0, sizeof(*q));
+	if (cis_up) {
+		(void)sn_txp_iso_quality(&iso_chan, q);
+	}
+	return err;
+}
+
+void sn_call_test_drop(void)
+{
+	if (conn_ref) {
+		test_drop = true;
+		(void)bt_conn_disconnect(conn_ref, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	}
 }
 
 enum sn_call_state sn_call_state(void)

@@ -9,6 +9,7 @@
 
 #include "safenet_proto.h"
 #include "sn_beacon.h"
+#include "sn_txpower.h"
 
 LOG_MODULE_REGISTER(sn_beacon, LOG_LEVEL_INF);
 
@@ -27,7 +28,8 @@ static const struct bt_data ad[] = {
 static K_MUTEX_DEFINE(lock);
 static uint16_t event_seq;
 static uint8_t event_kind;
-static bool running, connectable;
+static bool running, connectable, link;
+static int8_t adv_dbm = 0;
 static int64_t fast_until;
 
 static int seq_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
@@ -64,27 +66,36 @@ static void adv_handler(struct k_work *w)
 	 * heard, and a non-connectable advertiser would otherwise rotate it. No
 	 * scan response either, which would make it scannable (ADV_SCAN_IND), a
 	 * type anchors ignore. */
+	/* With a link up, finish the alert burst non-connectable so every anchor
+	 * in range still hears the new event_seq, then go quiet for the call. */
+	bool conn_ok = connectable && !link;
+	bool on = running && (!link || fast);
 	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
-		BT_LE_ADV_OPT_USE_IDENTITY | (connectable ? BT_LE_ADV_OPT_CONN : 0),
+		BT_LE_ADV_OPT_USE_IDENTITY | (conn_ok ? BT_LE_ADV_OPT_CONN : 0),
 		MS_TO_ADV(ms), MS_TO_ADV(ms) + 16, NULL);
 	int err = 0;
+	int8_t sel = 0;
 
 	adv.event_seq = sys_cpu_to_le16(event_seq);
 	adv.event_kind = event_kind;
 	(void)bt_le_adv_stop();
-	if (running) {
+	if (on) {
 		err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), NULL, 0);
 		if (err) {
 			/* Typically the last connection isn't freed yet. */
 			k_work_reschedule(&adv_work, K_MSEC(RETRY_MS));
-		} else if (fast) {
-			k_work_reschedule(&adv_work, K_MSEC(fast_until - now + 1));
+		} else {
+			(void)sn_txp_adv(adv_dbm, &sel);
+			if (fast) {
+				k_work_reschedule(&adv_work, K_MSEC(fast_until - now + 1));
+			}
 		}
 	}
 	k_mutex_unlock(&lock);
-	if (!err && running) {
-		LOG_INF("beacon %s, %s, event_seq=%u", connectable ? "connectable" : "not connectable",
-			fast ? "fast" : "slow", event_seq);
+	if (!err && on) {
+		LOG_INF("beacon %s, %s, %d dBm, event_seq=%u",
+			conn_ok ? "connectable" : "not connectable", fast ? "fast" : "slow", sel,
+			event_seq);
 	}
 }
 
@@ -137,6 +148,26 @@ void sn_beacon_fast(uint32_t ms)
 	fast_until = MAX(fast_until, k_uptime_get() + ms);
 	k_mutex_unlock(&lock);
 	update();
+}
+
+void sn_beacon_link(bool up)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	link = up;
+	k_mutex_unlock(&lock);
+	update();
+}
+
+void sn_beacon_set_tx_power(int8_t dbm)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	bool changed = adv_dbm != dbm;
+
+	adv_dbm = dbm;
+	k_mutex_unlock(&lock);
+	if (changed) {
+		update();
+	}
 }
 
 void sn_beacon_set_connectable(bool c)

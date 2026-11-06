@@ -23,6 +23,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sn_txpower.h"
+
 /* PCM is 16-bit mono at 16 kHz. */
 struct sn_call_io {
 	/* Start or stop the audio path (clocks, amp, mic). */
@@ -58,6 +60,18 @@ void sn_call_go_live(void);
 void sn_call_reset(void);
 
 enum sn_call_state sn_call_state(void);
+
+/* TX power for the link (ACL and CIS), dBm. Applied now and to each new link. */
+void sn_call_set_tx_power(int8_t dbm);
+
+/* RSSI of the anchor's packets, the level the controller chose for us
+ * (SN_TXP_NONE if not set) and the CIS's quality counters (zero without a
+ * CIS). Returns the RSSI read's result. Sends HCI commands: call from a
+ * thread, not a BT callback. */
+int sn_call_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q);
+
+/* Test: drop the link as a radio loss would, so the anchor's retry runs. */
+void sn_call_test_drop(void);
 
 struct sn_call_stats {
 	uint32_t rx_frames;   /* speaker SDUs decoded */

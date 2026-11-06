@@ -13,6 +13,8 @@ target_sources(app PRIVATE
   ${W}/sn_call.c
   ${W}/audio/audio.c
   ${W}/audio/voice_crypto.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common/sn_txpower.c
 )
 # safenet_proto.h lives at the repo root.
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio
+  ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common)

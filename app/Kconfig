@@ -17,6 +17,16 @@ config CIS_DEV_KEY
 	  A public placeholder that protects nothing. Real keys must be
 	  provisioned per device and must not be in source control.
 
+config SN_TX_POWER_NORMAL_DBM
+	int "TX power of the idle beacon (dBm)"
+	range -40 8
+	default 0
+
+config SN_TX_POWER_ALARM_DBM
+	int "TX power during an alarm: beacon and voice link (dBm)"
+	range -40 8
+	default 8
+
 config SN_SPEAKER_ATTEN_DB
 	int "Speaker attenuation (dB)"
 	range 0 40

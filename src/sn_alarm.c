@@ -14,6 +14,21 @@ LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 static K_MUTEX_DEFINE(lock);
 static enum sn_alarm_state st;
 static uint8_t kind;
+static int8_t tx_override = INT8_MIN;
+
+/* Lock held. Normal power for the idle beacon, boosted while an alarm runs. */
+static void apply_power(void)
+{
+	int8_t adv = st == SN_ALARM_IDLE ? CONFIG_SN_TX_POWER_NORMAL_DBM
+					  : CONFIG_SN_TX_POWER_ALARM_DBM;
+	int8_t link = CONFIG_SN_TX_POWER_ALARM_DBM;
+
+	if (tx_override != INT8_MIN) {
+		adv = link = tx_override;
+	}
+	sn_beacon_set_tx_power(adv);
+	sn_call_set_tx_power(link);
+}
 
 static void set_state(enum sn_alarm_state s)
 {
@@ -22,6 +37,7 @@ static void set_state(enum sn_alarm_state s)
 	if (st != s) {
 		LOG_WRN("alarm %s -> %s", name[st], name[s]);
 		st = s;
+		apply_power();
 	}
 }
 
@@ -36,6 +52,7 @@ static void go_idle(void)
 	k_work_cancel_delayable(&grace_work);
 	k_work_cancel_delayable(&relink_work);
 	sn_call_reset();
+	sn_beacon_link(false);
 	sn_beacon_set_connectable(false);
 	sn_beacon_start();
 	set_state(SN_ALARM_IDLE);
@@ -80,11 +97,12 @@ static void on_call(enum sn_call_state cs)
 	case SN_CALL_PROBING:
 	case SN_CALL_LIVE:
 		k_work_cancel_delayable(&relink_work);
-		(void)sn_beacon_stop(); /* the radio is the call's now */
+		sn_beacon_link(true); /* quiet once any alert burst is done */
 		break;
 	case SN_CALL_LOST:
 	case SN_CALL_MOVING:
 		if (st == SN_ALARM_GRACE || st == SN_ALARM_LIVE) {
+			sn_beacon_link(false);
 			sn_beacon_set_connectable(true);
 			sn_beacon_start();
 			sn_beacon_fast(RELINK_FAST_MS);
@@ -117,7 +135,26 @@ static void start_alarm(uint8_t k, uint32_t grace_ms)
 
 int sn_alarm_init(void)
 {
+	k_mutex_lock(&lock, K_FOREVER);
+	apply_power();
+	k_mutex_unlock(&lock);
 	return 0;
+}
+
+void sn_alarm_set_tx_override(int8_t dbm)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	tx_override = dbm;
+	apply_power();
+	k_mutex_unlock(&lock);
+}
+
+int8_t sn_alarm_tx_dbm(void)
+{
+	if (tx_override != INT8_MIN) {
+		return tx_override;
+	}
+	return CONFIG_SN_TX_POWER_ALARM_DBM;
 }
 
 void sn_alarm_fall_candidate(void) {}
