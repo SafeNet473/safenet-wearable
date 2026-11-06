@@ -30,3 +30,10 @@ struct fall_task_cbs {
 /* cbs is copied. Returns 0, or a negative error if a self-test or the IMU
  * setup failed (the wearable keeps running without fall detection). */
 int fall_task_start(const struct fall_task_cbs *cbs);
+
+/* Diagnostics: log the IMU's key registers next to the values set up. */
+void fall_task_imu_dump(void);
+
+/* Set the accelerometer and FIFO up again. The fall thread calls it by itself
+ * after IMU_REARM_AFTER_S without samples. */
+void fall_task_imu_rearm(unsigned stalled_s);

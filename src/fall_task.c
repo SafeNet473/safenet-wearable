@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/drivers/i2c.h>
 
 #include "acquisition.h"
 #include "fall_selftest.h"
@@ -14,6 +15,23 @@
 #include "sn_baro.h"
 
 LOG_MODULE_REGISTER(fall, LOG_LEVEL_INF);
+
+/* LSM6DSO registers and the values fall_algo/src/imu_fifo.c sets up. */
+#define IMU_WHO_AM_I    0x0f
+#define IMU_FIFO_CTRL3  0x09
+#define IMU_FIFO_CTRL4  0x0a
+#define IMU_CTRL1_XL    0x10
+#define IMU_CTRL3_C     0x12
+#define IMU_FIFO_STAT1  0x3a
+#define IMU_FIFO_STAT2  0x3b
+#define IMU_ACCEL_208HZ_16G     0x54
+#define IMU_ACCEL_BATCH_208HZ   0x05
+#define IMU_FIFO_CONTINUOUS     0x06
+#define IMU_BDU_AND_INCREMENT   0x44
+/* Seconds without samples before the IMU is set up again (then every so many). */
+#define IMU_REARM_AFTER_S 3
+
+static const struct i2c_dt_spec imu_i2c = I2C_DT_SPEC_GET(DT_INST(0, st_lsm6dso));
 
 #define REPORT_INTERVAL_MS 10000
 #define SAMPLE_TIMEOUT_MS  1000
@@ -584,11 +602,15 @@ static void report(void)
 static void fall_thread(void *a, void *b, void *c)
 {
 	bool stalled = false;
+	unsigned stalled_s = 0;
 
 	while (1) {
 		ImuFifoSample s;
 
 		if (imu_fifo_get_sample(&s, K_MSEC(SAMPLE_TIMEOUT_MS)) != 0) {
+			if (++stalled_s % IMU_REARM_AFTER_S == 0) {
+				fall_task_imu_rearm(stalled_s);
+			}
 			if (!stalled) { /* once per stall */
 				static const float none[3];
 
@@ -610,6 +632,7 @@ static void fall_thread(void *a, void *b, void *c)
 			}
 		}
 		stalled = false;
+		stalled_s = 0;
 		wf.stream = s.stream;
 		wf.next_seq = s.sequence + 1;
 		wf.has_prev = true;
@@ -633,6 +656,49 @@ static void fall_thread(void *a, void *b, void *c)
 /* The detector state is large (doubles); give the thread room. */
 K_THREAD_STACK_DEFINE(fall_stack, 4096);
 static struct k_thread fall_thr;
+
+void fall_task_imu_dump(void)
+{
+	static const struct {
+		uint8_t reg;
+		const char *name;
+	} regs[] = {
+		{IMU_WHO_AM_I, "WHO_AM_I"}, {IMU_CTRL1_XL, "CTRL1_XL"},
+		{IMU_CTRL3_C, "CTRL3_C"}, {IMU_FIFO_CTRL3, "FIFO_CTRL3"},
+		{IMU_FIFO_CTRL4, "FIFO_CTRL4"}, {IMU_FIFO_STAT1, "FIFO_STATUS1"},
+		{IMU_FIFO_STAT2, "FIFO_STATUS2"},
+	};
+
+	LOG_INF("IMU registers (set up: WHO_AM_I 0x6c, CTRL1_XL 0x54, CTRL3_C 0x44, "
+		"FIFO_CTRL3 0x05, FIFO_CTRL4 0x06):");
+	for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
+		uint8_t v = 0;
+		int err = i2c_reg_read_byte_dt(&imu_i2c, regs[i].reg, &v);
+
+		LOG_INF("  %-12s 0x%02x%s", regs[i].name, v, err ? "  (read failed)" : "");
+	}
+}
+
+/* No samples for a while: the IMU may have reset (power dip, bus trouble) and
+ * lost its setup, which imu_fifo.c's own retry (FIFO mode only) can't fix. Set
+ * the accelerometer and FIFO up again, as imu_fifo.c does at start. */
+void fall_task_imu_rearm(unsigned stalled_s)
+{
+	uint8_t xl = 0, c3 = 0;
+	int err = i2c_reg_read_byte_dt(&imu_i2c, IMU_CTRL1_XL, &xl);
+
+	LOG_WRN("no IMU samples for %u s (CTRL1_XL=0x%02x%s): setting the IMU up again",
+		stalled_s, xl, err ? ", read failed" : "");
+	err = i2c_reg_write_byte_dt(&imu_i2c, IMU_FIFO_CTRL4, 0);
+	err |= i2c_reg_write_byte_dt(&imu_i2c, IMU_FIFO_CTRL3, IMU_ACCEL_BATCH_208HZ);
+	err |= i2c_reg_read_byte_dt(&imu_i2c, IMU_CTRL3_C, &c3);
+	err |= i2c_reg_write_byte_dt(&imu_i2c, IMU_CTRL3_C, c3 | IMU_BDU_AND_INCREMENT);
+	err |= i2c_reg_write_byte_dt(&imu_i2c, IMU_CTRL1_XL, IMU_ACCEL_208HZ_16G);
+	err |= i2c_reg_write_byte_dt(&imu_i2c, IMU_FIFO_CTRL4, IMU_FIFO_CONTINUOUS);
+	if (err) {
+		LOG_ERR("IMU setup again failed");
+	}
+}
 
 int fall_task_start(const struct fall_task_cbs *c)
 {

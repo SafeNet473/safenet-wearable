@@ -11,6 +11,7 @@
  *   s  status: alarm, call, RSSI of the anchor, TX power
  *   i  scan i2c1 (also once, 3 s after boot): expect 0x5c LPS33, 0x6a LSM6DSO
  *   v  flip P0.13 (the VCC switch) between low and high, to measure VCC
+ *   m  read the IMU's key registers
  * Test keys:
  *   + / -  step this end's TX power (beacon and link) up or down
  *   =      back to the configured normal/alarm power
@@ -343,6 +344,9 @@ int main(void)
 			break;
 		case 'i':
 			i2c_scan();
+			break;
+		case 'm':
+			fall_task_imu_dump();
 			break;
 #if defined(CONFIG_BOARD_PROMICRO_NRF52840)
 		case 'v':
