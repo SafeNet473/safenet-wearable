@@ -1,132 +1,110 @@
-# Handoff: "Not worn" on the dashboard + Pi dashboard (2026-11-05)
+# Handoff: "worn" on the dashboard + Pi dashboard (2026-11-05, evening)
 
-Where we stopped and what comes next, so another session can pick it up.
+Where we stopped and what comes next.
 
-## Goal
+## Status: working end to end on the bench
 
-The wearable's capacitive touch sensor (AT42QT1010) tells whether it is worn.
-"Not worn" should travel wearable -> anchor -> mesh -> root -> Pi dashboard and
-show under the wearable's card once it has been off the skin for X seconds.
-**Not an alert:** no push, no Twilio call, just a flag on the card.
+Wearable touch sensor -> anchor -> mesh -> root -> Pi dashboard. Seen on the
+Pi at 20:03:
 
-Decisions made with the user:
+```
+SN t=165.1 SIGHT w=64 a=3 avg=-63 max=-60 n=6 seq=170 worn=1
+SN t=166.0 HELLO mac=04:b2:47:54:bd:2c a=3 layer=2 rssi=-51 q=0 up=162 uok=80 ubad=9
+```
+
+**Not yet seen: `worn=0`.** The wearable said "worn at boot" and never printed
+a touch change while we watched. Next thing to check: let go of the pad and look
+for `touch: NOT worn` on the wearable's console and `worn=0` on the root. If it
+never changes, check the QT1010 wiring (OUT -> P0.17, VDD, GND); an unwired
+P0.17 floats and can read high.
+
+## Decisions (with Yagho)
+
 - Touch = worn, no touch = not worn. Ignore the QT1010's ~60 s recalibration
-  (after ~60 s of continuous touch OUT drops while still worn): the user said
-  to assume the sensor works; this is not the main feature.
-- Board: the **Pro Micro wearable** (w=64), QT1010 OUT on **P0.17**.
-- The wearable only sends raw worn yes/no; the X-second threshold lives in the
-  dashboard (`SN_NOT_WORN_S`, default 30 s).
-- Start from Venki's dashboard (SafeNet473/RPI5-TWILIO, branch `integration`),
-  which was working on the Pi.
+  (after ~60 s of continuous touch OUT drops while still worn).
+- Shown on the dashboard only. Never an alert: no push, no Twilio call.
+- **The advertisement stays 8 bytes.** The worn state rides in the top bits of
+  `sn_adv_t.event_kind`; the kind of the last event is the low nibble.
 
-## Done (Part 1: dashboard), in this commit
+## How it works (this commit)
 
-- `tools/safenet_dash.py`: Venki's version (Twilio calls + ntfy push via
-  `sn_alert.py`, room names saved on the Pi in `safenet_names.json`), plus:
-  - Venki's Pi-only fix, which is not on GitHub: open the serial port with
-    `stty` (Python termios left the CP2102 at the wrong baud on the Pi 5).
-  - Our `WHERE` handling (fills in a wearable's location if the dashboard
-    started after its `LOC FOUND`).
-  - **Worn:** parses `worn=0|1` on the root's `SIGHT` line. Card shows a yellow
-    "Not worn · 45 s" pill after `--not-worn-s` / `$SN_NOT_WORN_S` (default
-    30 s); the log says "not worn for 30 s" / "worn again". No `worn=` field
-    (old firmware) = nothing shown; hidden when the wearable has not been
-    heard for 5 s.
-- `tools/sn_alert.py`: unchanged from Venki.
-- `tools/sn_fake_root.py`: Venki's + `w` key toggles worn, sends `LOC FOUND`
-  at start and a `WHERE` every 3 s (the dashboard flushes input on open, so a
-  single LOC FOUND is lost).
-- `deploy/`: Venki's systemd service, env template (+ `SN_NOT_WORN_S`) and
-  README (Test 2 has two new rows for worn).
+`safenet_proto.h`:
+- `SN_EVT_KIND_MASK 0x0F`, `SN_WEAR_F_TOUCH 0x40` (has a touch sensor),
+  `SN_WEAR_F_WORN 0x80` (touched), `SN_WEAR_F_MASK`.
+- `sn_sighting_t` gets `uint8_t flags` (6 -> 7 bytes).
 
-Tested on the laptop with the fake root (`--not-worn-s 6`): worn -> not worn
--> flag + log line after 6 s -> worn again. Page JS passes `node --check`.
-**Not yet looked at in a browser, not yet on the Pi.**
+Wearable (`wearable/`, Pro Micro only):
+- `boards/promicro_nrf52840_nrf52840_uf2.overlay`: `touch0` alias on P0.17.
+- `src/main.c`: `sn_touch` (already in the repo) on `touch0`. Each press /
+  release sets `wear_flags` and updates the advertisement in place; console
+  `touch: worn` / `touch: NOT worn`. Boards without `touch0` (the 5340 DK)
+  send no flags, as before.
+- `CMakeLists.txt`: builds `src/sn_touch.c`.
+
+Anchor nRF (`anchor_nrf/`):
+- `sn_scan.c`: `event_kind & SN_EVT_KIND_MASK` for alerts, the top bits as
+  `flags`; `sn_sightings.c` keeps the latest flags per window and sends them.
+
+Root (`safenet_esp/main/root.c`):
+- Accepts 6- or 7-byte sightings; prints ` worn=0|1` on `SIGHT` only when
+  `SN_WEAR_F_TOUCH` is set.
+- Masks the alert kind, so an anchor on older firmware that forwards
+  `0x81` still reads as FALL.
+- The anchor ESP forwards by length: **no reflash needed** for it.
+
+Dashboard (`tools/safenet_dash.py`):
+- Parses `worn=`. Wearable card: row "Worn" under State: green `worn`, or
+  `not worn · m:ss` counting from when it came off, yellow, red after
+  `SN_NOT_WORN_S` (default 30 s) when the log also gets "not worn for 30 s".
+  No `worn=` (no sensor / old firmware) = no row; "—" when not heard for 5 s.
+- `tools/sn_fake_root.py`: `w` + Enter toggles worn (test without hardware).
+
+## Boards as flashed today (from this code)
+
+| Board | Firmware |
+|---|---|
+| Wearable: nice!nano `83D652CF9D655BBB`, ID 64, QT1010 on P0.17 | this commit, `wearable/` for `promicro_nrf52840/nrf52840/uf2` |
+| Anchor nRF: nice!nano `AF5F9B92C347537D`, **ID 3** | this commit, `-DCONFIG_SN_ANCHOR_ID=3` |
+| Anchor ESP `04:b2:47:54:bd:2c` | `064926a` (no change needed) built with root MAC `b0:3f:d3:51:9c:e0` |
+| Root ESP `b0:3f:d3:51:9c:e0` (on the Pi) | this commit, `CONFIG_SN_ROOT_MAC="b0:3f:d3:51:9c:e0"` |
+
+Notes:
+- The repo's `safenet_esp/sdkconfig` says root `20:50:0d:d9:d3:90`. For the root
+  on the Pi, build with the MAC above (copy sdkconfig, change
+  `CONFIG_SN_ROOT_MAC`, `idf.py -B build_9ce0 -D SDKCONFIG=<copy> build`).
+  Root and anchors must be built with the same root MAC.
+- Every **anchor nRF** needs this firmware to pass `worn` on (older ones
+  send 6-byte sightings: no worn row). Other anchor nRFs on hand: `36C0…`
+  (built as ID 2 before).
+- Flash ESPs at `-b 115200` (`…bd:2c` has an unreliable serial link).
+- nice!nano anchors: take the ESP 3V3 -> B+ wire off before plugging the
+  nRF's USB; double-tap reset for the NICENANO drive; copy `zephyr.uf2`.
+- Building in `safenet/`: `source ~/ncs/env_v3.4.1.sh; export ZEPHYR_BASE=~/ncs/v3.4.1/zephyr`.
 
 ## The Pi
 
-- `ssh venkiyer@35.3.248.244` (campus network). Key auth: the user's laptop key
-  is in `~/.ssh/authorized_keys`; another machine needs its own public key
-  added there (paste it on the Pi), or the password.
+- `ssh venkiyer@35.3.248.244` (campus network); add your public key to
+  `~/.ssh/authorized_keys` on the Pi, or use the password.
 - Dashboard: http://35.3.248.244:8080/ (same network only).
-- `~/safenet` is **copied files, not a git checkout**: `tools/`, `deploy/`, `logs/`.
-  It still runs Venki's version (no worn flag).
-- Service `safenet-dash` is enabled and running **with live alerts** (calls 1
-  number, …6444, + ntfy push). A real fall/SOS from the root = a real phone
-  call until Acknowledge is pressed on the page.
-- Settings: `/etc/safenet/safenet.env` (root-owned, has the Twilio token: never
-  copy it off the Pi or commit it). `sudo` needs the password: only the user
-  can restart the service.
-- Last thing the user said: "ok, i have a root on it, but ..." (cut off). Ask
-  what went wrong with the root on the Pi before anything else.
-
-### Deploying this commit to the Pi (not done yet; ask the user first)
-
-```bash
-# on the Pi: back up what is there
-cp -r ~/safenet/tools ~/safenet/tools.bak-2026-11-05
-# from the laptop, in the repo
-scp tools/safenet_dash.py tools/sn_alert.py tools/sn_fake_root.py venkiyer@35.3.248.244:safenet/tools/
-scp deploy/README.md deploy/safenet.env.example venkiyer@35.3.248.244:safenet/deploy/
-# on the Pi (user, needs sudo)
-sudo systemctl restart safenet-dash && journalctl -u safenet-dash -n 20 --no-pager
-```
-
-Expect the startup line `Not worn: flagged after 30 s off the skin`.
-To test with the fake root, stop the service first (it owns port 8080 and makes
-real calls) and run the dashboard with `--no-alerts` (deploy/README.md, Test 2).
+- `~/safenet` there is **copied files, not git**. It now runs this commit's
+  `tools/` (copied 2026-11-05 ~20:10). Venki's previous version:
+  `~/safenet/tools.bak-2026-11-05`, `~/safenet/deploy.bak-2026-11-05`.
+- Service `safenet-dash` runs **with live alerts** (calls 1 number + ntfy push):
+  a real fall/SOS = a real phone call until Acknowledge is pressed.
+- Update without sudo: `scp tools/*.py venkiyer@35.3.248.244:safenet/tools/`, then on
+  the Pi `kill $(systemctl show -p MainPID --value safenet-dash)`; systemd
+  restarts it with the new code in ~5 s (`Restart=always`).
+- Settings: `/etc/safenet/safenet.env` (root-owned, has the Twilio token:
+  never copy it off the Pi or commit it). `SN_NOT_WORN_S` can go there.
+- The dashboard opens the port with `stty` (Venki's fix: Python termios left the
+  CP2102 at the wrong baud on the Pi 5).
 
 ## Next steps
 
-Work part by part and stop after each one for the user to check. Don't flash
-boards without asking. Commit/push only when asked.
-
-### Part 2: anchor nRF + root (firmware)
-
-Add one `flags` byte (bit 0 = worn) at the end of two structs in
-`safenet_proto.h`, and make every hop accept both the old and the new size, so
-boards that are not reflashed keep working (worn shown as unknown):
-
-- `sn_adv_t` 8 -> 9 bytes: `uint8_t flags; /* SN_ADV_F_WORN 0x01 */`.
-  Also add `#define SN_ADV_F_TOUCH 0x02` = "this wearable has a touch sensor",
-  so "no flag" and "not worn" are told apart.
-- `sn_sighting_t` 6 -> 7 bytes: same `flags`, the latest of the window.
-- Update the `SN_STATIC_ASSERT`s.
-- `anchor_nrf/src/sn_scan.c:34`: accept `data_len == 8 || data_len == 9`
-  (copy what is there into a zeroed struct); add `flags` to `struct sn_heard`
-  (`sn_scan.h`).
-- `anchor_nrf/src/sn_sightings.c:47`: keep `a->flags = h->flags` next to
-  `event_seq`, copy it out in `sn_sightings_take()`.
-- `safenet_esp/main/root.c:211`: accept `h.len == 6 || h.len == 7`
-  (memset the struct, copy `h.len` bytes). Line 216: append ` worn=%u` only
-  when the TOUCH bit is set, so old wearables print no `worn=`. Update the
-  comment at the top of root.c (line ~34).
-- The anchor ESP forwards frames by length (`anchor.c`): check it does not
-  hard-code `sizeof(sn_sighting_t)`.
-- Teammate copies of these headers exist (Venki's `Integrated-anchors-and-audio`
-  has byte-identical copies); tell the user a proto change touches them too.
-
-### Part 3: wearable (Pro Micro, w=64)
-
-- `wearable/boards/promicro_nrf52840_nrf52840_uf2.overlay`: `touch0` alias on
-  P0.17 (push-pull, active high, no pull; see `touch_test` for the working
-  overlay). Check P0.17 is free next to the IMU wiring (VIN, GND, SDA, SCL).
-- `wearable/CMakeLists.txt`: build `src/sn_touch.c`.
-- `wearable/src/main.c`: `sn_touch_init()` + `sn_touch_enable()` after BT;
-  on PRESS / RELEASE set `adv_mfg.flags = SN_ADV_F_TOUCH | (touched ? SN_ADV_F_WORN : 0)`
-  and `bt_le_adv_update_data()` on the system work queue (same pattern as
-  `alert_work_handler`; stop+start gave -EALREADY before). The manufacturer
-  data is `sizeof(adv_mfg)` (line 53), so it grows to 9 bytes on its own.
-- Bench test: wearable + one anchor + root on the Pi: touch / release, watch
-  `SIGHT ... worn=` on the root console and the card on the dashboard.
-
-## Other open items
-
-- `SN_LOCATE_WAIT_S` defaults to 4 s, but the root sends `ALERTAT` ~5 s after
-  the first `ALERT` (`safenet_esp/main/root.c:38`), so the first Twilio call
-  usually says "probably near Anchor N". Suggest 6-7 s to Venki.
-- Phone numbers are a fixed list (`TWILIO_TO` in the Pi's env file), not
-  "registered people" on the dashboard.
-- Not in this commit: the user's uncommitted firmware work in `anchor_nrf/`,
-  `safenet_esp/` (voice-over-mesh Part A downlink test, `dl_test.c/h`) and the
-  raw logs in `logs/raw/`. They exist only on the user's laptop.
+1. Confirm `worn=0` and the timer (see Status).
+2. Reflash any other anchor nRF that will be used with this firmware (unique
+   IDs).
+3. Open items for Venki: `SN_LOCATE_WAIT_S` default 4 s is shorter than the
+   root's ~5 s `ALERTAT`, so the first call usually says "probably near";
+   use 6-7 s. Phone numbers are a fixed list (`TWILIO_TO`), not registered on
+   the dashboard.

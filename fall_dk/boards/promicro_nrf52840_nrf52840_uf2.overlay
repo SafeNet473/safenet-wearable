@@ -2,7 +2,24 @@
  * pins (P1.04 SDA / P1.06 SCL), LSM6DSO INT1 on P0.11. Sensors in
  * ../fall_sensors.overlay. Only the board's LED (P0.15) is used, as LED1;
  * the LEDs on P0.17/P0.20 aren't in the devicetree, so LED2-4 do nothing,
- * and there are no SOS/clear buttons yet. Console is USB CDC ACM. */
+ * and there are no SOS/clear buttons yet. Console is USB CDC ACM.
+ *
+ * AT42QT1010 touch (worn) sensor: OUT -> P0.17, VDD -> VCC, GND -> GND
+ * (as touch_test). OUT is push-pull, high while touched: no pull. */
+/ {
+	touch {
+		compatible = "gpio-keys";
+		touch0: touch_0 {
+			gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>;
+			label = "AT42QT1010 OUT";
+		};
+	};
+
+	aliases {
+		touch0 = &touch0;
+	};
+};
+
 &i2c1 {
 	st_lsm6dso@6a {
 		/* INT1 on P0.11 (D7). Not P0.24: on this board a wire there lit a

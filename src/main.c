@@ -10,6 +10,10 @@
  * connected, so we drop the connection; the anchor rescans, sees the new
  * event_seq, sends SN_T_ALERT to the root and reconnects.
  *
+ * Worn: on boards with a `touch0` alias (AT42QT1010), touched = worn. The
+ * state rides in the top bits of the advertisement's event_kind
+ * (SN_WEAR_F_TOUCH | SN_WEAR_F_WORN), updated on every press and release.
+ *
  * LEDs (2, 3, 4 latch; Button 2 clears them):
  *   LED1  anchor connected
  *   LED2  IMU: the classifier said FALL
@@ -28,6 +32,9 @@
 #include "safenet_proto.h"
 #include "fall_task.h"
 #include "event_log.h"
+#include "sn_touch.h"
+
+#define HAS_TOUCH DT_NODE_EXISTS(DT_ALIAS(touch0))
 
 LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 
@@ -41,6 +48,7 @@ LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 static uint16_t conn_cnt;
 static uint16_t event_seq;
 static uint8_t event_kind;
+static uint8_t wear_flags; /* SN_WEAR_F_*; 0 without a touch sensor */
 static struct bt_conn *cur_conn;
 
 static sn_adv_t adv_mfg = {
@@ -94,7 +102,7 @@ static void adv_work_handler(struct k_work *work)
 {
 	adv_mfg.conn_cnt = sys_cpu_to_le16(conn_cnt);
 	adv_mfg.event_seq = sys_cpu_to_le16(event_seq);
-	adv_mfg.event_kind = event_kind;
+	adv_mfg.event_kind = event_kind | wear_flags;
 
 	int err = bt_le_adv_start(ADV_PARAM, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 
@@ -135,7 +143,7 @@ static void alert_work_handler(struct k_work *work)
 		 * on air. If not advertising, start (already on the system work
 		 * queue, so call the handler directly). */
 		adv_mfg.event_seq = sys_cpu_to_le16(event_seq);
-		adv_mfg.event_kind = event_kind;
+		adv_mfg.event_kind = event_kind | wear_flags;
 		int err = bt_le_adv_update_data(ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 
 		if (err) {
@@ -147,6 +155,47 @@ static void alert_work_handler(struct k_work *work)
 	}
 }
 static K_WORK_DEFINE(alert_work, alert_work_handler);
+
+/* ---- Worn (touch sensor) ---------------------------------------------- */
+
+#if HAS_TOUCH
+static struct sn_touch touch;
+
+/* System work queue, like adv_work and alert_work. */
+static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *user)
+{
+	if (evt->type == SN_TOUCH_HOLD) {
+		return;
+	}
+	bool worn = evt->type == SN_TOUCH_PRESS;
+
+	wear_flags = SN_WEAR_F_TOUCH | (worn ? SN_WEAR_F_WORN : 0);
+	adv_mfg.event_kind = event_kind | wear_flags;
+	/* Fails while not advertising; adv_work_handler then picks it up. */
+	int err = bt_le_adv_update_data(ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
+
+	LOG_INF("touch: %s (held %u ms%s), adv update %d", worn ? "worn" : "NOT worn",
+		evt->held_ms, evt->recal ? ", recal" : "", err);
+}
+
+static void touch_init(void)
+{
+	static const struct sn_touch_config cfg = {
+		.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios),
+	};
+	int err = sn_touch_init(&touch, &cfg, on_touch, NULL);
+
+	if (err) {
+		LOG_ERR("touch init: %d (worn not reported)", err);
+		return;
+	}
+	bool worn = sn_touch_is_touched(&touch);
+
+	wear_flags = SN_WEAR_F_TOUCH | (worn ? SN_WEAR_F_WORN : 0);
+	sn_touch_enable(&touch, true);
+	LOG_INF("touch: %s at boot", worn ? "worn" : "NOT worn");
+}
+#endif
 
 static void raise_alert(uint8_t kind)
 {
@@ -290,6 +339,10 @@ int main(void)
 		return 0;
 	}
 
+#if HAS_TOUCH
+	/* Before the first advertisement, so it already carries the flags. */
+	touch_init();
+#endif
 	k_work_submit(&adv_work);
 
 	/* After BT so a missing IMU never stops the beacon (SOS still works). */
