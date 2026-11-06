@@ -53,6 +53,12 @@ static struct sn_call_stats stats;
 static volatile int8_t link_dbm = 8;
 static volatile int8_t sel_conn = SN_TXP_NONE;
 static volatile bool test_drop;
+static volatile int64_t last_valid_ms;
+
+/* No valid SDU for SN_VOICE_SILENT_MS: drop the link ourselves and advertise
+ * again at once, instead of waiting for the supervision timeout. */
+static void silence_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(silence_work, silence_handler);
 
 /* Power changes send HCI commands, which can't wait in a BT callback. */
 static void txp_handler(struct k_work *w)
@@ -116,6 +122,8 @@ static void iso_connected(struct bt_iso_chan *chan)
 	}
 	set_state(atomic_get(&live) ? SN_CALL_LIVE : SN_CALL_PROBING);
 	k_work_submit(&txp_work);
+	last_valid_ms = k_uptime_get();
+	k_work_reschedule(&silence_work, K_MSEC(100));
 }
 
 static void iso_disconnected(struct bt_iso_chan *chan, uint8_t reason)
@@ -217,6 +225,7 @@ static void decoder_thread(void *a, void *b, void *c)
 			rx_missing++;
 		} else {
 			rx_ok++;
+			last_valid_ms = k_uptime_get();
 			if (sys_get_le32(it->buf->data) == SN_VOICE_SESSION_PROBE) {
 				play = false; /* the root isn't live yet: silence */
 				if (atomic_get(&live)) {
@@ -351,6 +360,20 @@ int sn_call_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q)
 		(void)sn_txp_iso_quality(&iso_chan, q);
 	}
 	return err;
+}
+
+static void silence_handler(struct k_work *w)
+{
+	if (!cis_up || !conn_ref) {
+		return;
+	}
+	if (k_uptime_get() - last_valid_ms > SN_VOICE_SILENT_MS) {
+		LOG_WRN("link silent for %d ms, dropping it", SN_VOICE_SILENT_MS);
+		test_drop = true; /* reported as LOST: keep answering */
+		(void)bt_conn_disconnect(conn_ref, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		return;
+	}
+	k_work_reschedule(&silence_work, K_MSEC(100));
 }
 
 void sn_call_test_drop(void)
