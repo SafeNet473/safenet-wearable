@@ -60,6 +60,10 @@ config DUPLEX_DK_AUDIO_PINS
 
 endmenu
 
+menu "Fall detection"
+rsource "../wearable/Kconfig.fall"
+endmenu
+
 config SN_WEARABLE_VOICE
 	bool
 	default y

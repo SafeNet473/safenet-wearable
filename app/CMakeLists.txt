@@ -1,12 +1,28 @@
-# SafeNet wearable, button-only voice build: no fall sensors, red and green
-# from the USB console. The modules live in ../wearable/src, shared with the
-# full wearable once falls come back.
+# SafeNet wearable with voice: fall detection (LSM6DSO + LPS33), the AT42QT1010
+# touch sensor, and red/green from the USB console until buttons are wired.
+# The modules live in ../wearable/src, shared with the older wearable app.
 cmake_minimum_required(VERSION 3.20.0)
+
+# Fall algorithm: the fall_algo/ submodule, used as-is except its main.c
+# (replaced by fall_task.c) and barometer.c (replaced by sn_baro.c).
+set(FALL_ALGO ${CMAKE_CURRENT_SOURCE_DIR}/../fall_algo)
+list(APPEND EXTRA_DTC_OVERLAY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../wearable/fall_sensors.overlay)
+list(APPEND DTS_ROOT ${FALL_ALGO}) # st,lps33 binding
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(safenet_wearable_voice)
 
+file(GLOB fall_sources ${FALL_ALGO}/src/*.c)
+list(FILTER fall_sources EXCLUDE REGEX "/(main|barometer)\\.c$")
+set_source_files_properties(${fall_sources} PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
+
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../wearable/src)
 target_sources(app PRIVATE
+  ${fall_sources}
+  ${W}/fall_task.c
+  ${W}/event_log.c
+  ${W}/sn_baro.c
+  ${W}/sn_touch.c
   src/main.c
   ${W}/sn_alarm.c
   ${W}/sn_beacon.c
@@ -16,5 +32,5 @@ target_sources(app PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common/sn_txpower.c
 )
 # safenet_proto.h lives at the repo root.
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio ${FALL_ALGO}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common)

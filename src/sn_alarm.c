@@ -157,13 +157,32 @@ int8_t sn_alarm_tx_dbm(void)
 	return CONFIG_SN_TX_POWER_ALARM_DBM;
 }
 
-void sn_alarm_fall_candidate(void) {}
-void sn_alarm_fall_rejected(void) {}
-
-void sn_alarm_fall_confirmed(void)
+/* Classifier FALL, checks still running: silent. Fast beacon, so anchors have
+ * fresh sightings when the alert comes. */
+void sn_alarm_fall_candidate(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
 	if (st == SN_ALARM_IDLE) {
+		set_state(SN_ALARM_CANDIDATE);
+		sn_beacon_fast(SN_BEACON_BURST_MS + CONFIG_SN_FALL_CONFIRM_MS);
+	}
+	k_mutex_unlock(&lock);
+}
+
+void sn_alarm_fall_rejected(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_CANDIDATE) {
+		set_state(SN_ALARM_IDLE); /* unheard: nobody was told */
+	}
+	k_mutex_unlock(&lock);
+}
+
+/* Ignored once an alarm runs: a second fall adds nothing. */
+void sn_alarm_fall_confirmed(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_IDLE || st == SN_ALARM_CANDIDATE) {
 		start_alarm(SN_EVT_FALL, SN_GRACE_FALL_MS);
 	}
 	k_mutex_unlock(&lock);
@@ -172,7 +191,7 @@ void sn_alarm_fall_confirmed(void)
 void sn_alarm_red_pressed(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
-	if (st == SN_ALARM_IDLE) {
+	if (st == SN_ALARM_IDLE || st == SN_ALARM_CANDIDATE) {
 		start_alarm(SN_EVT_SOS, SN_GRACE_SOS_MS);
 	} else if (st == SN_ALARM_GRACE && kind == SN_EVT_FALL) {
 		go_live(); /* asked for help: no point waiting */

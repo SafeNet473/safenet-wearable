@@ -481,6 +481,8 @@ static void confirm_sample(const AccelSample *a)
 	}
 	if (kind == EV_FALL) {
 		raise_fall(confirm.score, confirm.threshold);
+	} else if (cbs.rejected) {
+		cbs.rejected();
 	}
 }
 

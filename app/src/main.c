@@ -1,4 +1,9 @@
-/* SafeNet wearable, voice build with no fall sensors.
+/* SafeNet wearable: fall detection (LSM6DSO + LPS33), the AT42QT1010 touch
+ * sensor, and a voice call over CIS.
+ *
+ * A classifier FALL is a silent candidate; if its checks pass it starts the
+ * alarm (SN_GRACE_FALL_MS), if not nothing happens. A missing IMU leaves fall
+ * detection off and the rest running.
  *
  * Console keys stand in for the buttons:
  *   r  red: SOS, call after SN_GRACE_SOS_MS
@@ -10,6 +15,9 @@
  *   x      drop the link as a radio loss would
  * Audio: INMP441 mic and MAX98357A amp as in LE_Audio's HARDWARE.md. */
 #include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/console/console.h>
 #include <zephyr/settings/settings.h>
@@ -20,6 +28,9 @@
 #include "sn_beacon.h"
 #include "sn_call.h"
 #include "sn_txpower.h"
+#include "sn_touch.h"
+#include "fall_task.h"
+#include "event_log.h"
 #include "i2s_mic.h"
 #include "i2s_speaker.h"
 
@@ -67,6 +78,62 @@ static size_t audio_capture(int16_t *pcm, size_t n)
 	return n;
 }
 
+/* ---- Fall detection ---------------------------------------------------- */
+
+static void on_fall(float score, float threshold)
+{
+	LOG_WRN("FALL confirmed (score %.2f >= %.2f)", (double)score, (double)threshold);
+	sn_alarm_fall_confirmed();
+}
+
+static void on_imu_fall(float score, float threshold)
+{
+	LOG_INF("fall candidate (score %.2f), checking", (double)score);
+	sn_alarm_fall_candidate();
+}
+
+static void on_rejected(void)
+{
+	LOG_INF("fall candidate rejected");
+	sn_alarm_fall_rejected();
+}
+
+/* The LSM6DSO driver is deferred (fall_sensors.overlay): wait until the chip
+ * answers, then start it, as in wearable/src/main.c. */
+#define LSM6DSO_WHO_AM_I 0x0F
+#define LSM6DSO_ID       0x6C
+
+static int imu_init(void)
+{
+	const struct device *imu = DEVICE_DT_GET_ONE(st_lsm6dso);
+	const struct i2c_dt_spec bus = I2C_DT_SPEC_GET(DT_INST(0, st_lsm6dso));
+	uint8_t id = 0;
+
+	for (int i = 1; i <= 30; i++) {
+		if (i2c_reg_read_byte_dt(&bus, LSM6DSO_WHO_AM_I, &id) == 0 && id == LSM6DSO_ID) {
+			int err = device_init(imu);
+
+			LOG_INF("IMU answered on try %d, driver init %d", i, err);
+			return err;
+		}
+		k_sleep(K_MSEC(100));
+	}
+	LOG_ERR("IMU not answering after 3 s (last WHO_AM_I 0x%02x)", id);
+	return -ENODEV;
+}
+
+/* ---- Touch -------------------------------------------------------------- */
+
+static struct sn_touch touch;
+
+static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *user)
+{
+	static const char *const names[] = {"PRESS", "HOLD", "RELEASE"};
+
+	LOG_INF("touch %s held=%u ms%s", names[evt->type], evt->held_ms,
+		evt->recal ? " (recalibration)" : "");
+}
+
 static const struct sn_call_io io = {
 	.start = audio_start,
 	.stop = audio_stop,
@@ -77,9 +144,14 @@ static const struct sn_call_io io = {
 int main(void)
 {
 	int err;
+	uint32_t cause = 0;
 
+	if (hwinfo_get_reset_cause(&cause) == 0) {
+		hwinfo_clear_reset_cause();
+	}
 	settings_subsys_init();
 	settings_load();
+	event_log_init(cause);
 	err = bt_enable(NULL);
 	if (err) {
 		LOG_ERR("bt_enable: %d", err);
@@ -91,8 +163,37 @@ int main(void)
 		LOG_ERR("voice link unavailable: %d", err);
 	}
 	sn_beacon_start();
-	LOG_INF("SafeNet wearable %d (voice, buttons only): r = red, g = green, s = status",
-		CONFIG_SN_WEARABLE_ID);
+
+	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
+
+	err = sn_touch_init(&touch, &tcfg, on_touch, NULL);
+	if (!err) {
+		err = sn_touch_enable(&touch, true);
+	}
+	if (err) {
+		LOG_ERR("touch sensor: %d", err);
+	}
+
+	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */
+	static const struct fall_task_cbs fall_cbs = {
+		.fall = on_fall,
+		.imu_fall = on_imu_fall,
+		.rejected = on_rejected,
+	};
+
+	err = imu_init();
+	if (!err) {
+		err = fall_task_start(&fall_cbs);
+	}
+	if (err) {
+		static const float none[3];
+
+		LOG_ERR("fall detection OFF (%d); red still works", err);
+		event_log_add(EV_IMU_MISSING, 0, 0, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, 0);
+	} else {
+		LOG_INF("fall detection on");
+	}
+	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status", CONFIG_SN_WEARABLE_ID);
 
 	console_init();
 	while (1) {
@@ -120,6 +221,7 @@ int main(void)
 				st.tx_frames, st.tx_dropped, st.rx_frames, st.rx_plc);
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
+			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
 			LOG_INF("cis: tx_unacked=%u flushed=%u last_sub=%u retx=%u crc=%u "
 				"rx_unreceived=%u dup=%u", q.tx_unacked, q.tx_flushed, q.tx_last_sub,
 				q.retransmitted, q.crc_error, q.rx_unreceived, q.duplicate);

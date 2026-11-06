@@ -22,6 +22,9 @@ struct fall_task_cbs {
 	 * CONFIG_SN_FALL_BARO_MIN_DROP_CM within ~2 s. Once per drop; never
 	 * with the threshold at 0. drop_cm is positive down. */
 	void (*baro_drop)(int16_t drop_cm);
+	/* A classifier FALL whose checks failed (moving, arm up, no drop, ...),
+	 * or a repeat inside SN_FALL_REPEAT_S: no alert. */
+	void (*rejected)(void);
 };
 
 /* cbs is copied. Returns 0, or a negative error if a self-test or the IMU

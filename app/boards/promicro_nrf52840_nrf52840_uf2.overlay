@@ -19,3 +19,27 @@
 &pwm1 { status = "disabled"; };
 
 &i2c0 { status = "disabled"; };
+
+/* Fall sensors on i2c1 (board default P1.04 SDA / P1.06 SCL), defined in
+ * ../wearable/fall_sensors.overlay. LSM6DSO INT1 on P0.11 (high_sleep's
+ * choice: P0.24 is the mic's data line). */
+&i2c1 {
+	st_lsm6dso@6a {
+		irq-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* AT42QT1010 OUT on P1.15: push-pull, high while touched. */
+/ {
+	touch {
+		compatible = "gpio-keys";
+		touch0: touch_0 {
+			gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+			label = "AT42QT1010 OUT";
+		};
+	};
+
+	aliases {
+		touch0 = &touch0;
+	};
+};
