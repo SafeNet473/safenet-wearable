@@ -17,6 +17,15 @@ config CIS_DEV_KEY
 	  A public placeholder that protects nothing. Real keys must be
 	  provisioned per device and must not be in source control.
 
+config SN_SPEAKER_ATTEN_DB
+	int "Speaker attenuation (dB)"
+	range 0 40
+	default 12
+	help
+	  The 0.2 W speaker and MAX98357A buzz at full scale: a -12 dBFS tone
+	  from the PC sounded like a buzzer while -24 dBFS was clean
+	  (2026-11-05). Applies to everything the speaker plays.
+
 config DUPLEX_SPEAKER_PREFILL
 	int "Decoded frames queued before playback starts"
 	default 5
