@@ -27,6 +27,8 @@ target_sources(app PRIVATE
   ${W}/sn_alarm.c
   ${W}/sn_beacon.c
   ${W}/sn_call.c
+  ${W}/sn_clips.c
+  ${W}/sn_clips_data.c
   ${W}/audio/audio.c
   ${W}/audio/voice_crypto.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common/sn_txpower.c

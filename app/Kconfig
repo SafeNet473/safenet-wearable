@@ -71,6 +71,18 @@ menu "Fall detection"
 rsource "../wearable/Kconfig.fall"
 endmenu
 
+config SN_NOT_WORN_PROMPT_S
+	int "Not-worn prompt after this long off the skin (s)"
+	default 30
+	help
+	  Touch sensor released this long, and no alarm running: play the
+	  not-worn clip once. Putting it back on re-arms it. 0 = never. The
+	  dashboard flags the wearable red after the same 30 s by default.
+
+config SN_NOT_WORN_REPEAT_S
+	int "Repeat the not-worn prompt every this many seconds (0 = once)"
+	default 0
+
 config SN_REMOTE_CALL
 	bool "Test: answer calls the root starts"
 	help

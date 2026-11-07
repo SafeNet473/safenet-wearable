@@ -32,6 +32,7 @@
 #include "sn_call.h"
 #include "sn_txpower.h"
 #include "sn_touch.h"
+#include "sn_clips.h"
 #include "fall_task.h"
 #include "event_log.h"
 #include "i2s_mic.h"
@@ -238,6 +239,36 @@ static void imu_retry_handler(struct k_work *w)
 
 static struct sn_touch touch;
 
+/* Off the skin for CONFIG_SN_NOT_WORN_PROMPT_S: "please put on your wearable".
+ * Not over an alarm: tried again a little later instead. */
+static void not_worn_handler(struct k_work *w)
+{
+	if (sn_alarm_state() != SN_ALARM_IDLE || sn_clips_playing()) {
+		k_work_reschedule(k_work_delayable_from_work(w), K_SECONDS(10));
+		return;
+	}
+	LOG_WRN("not worn for %d s: prompting", CONFIG_SN_NOT_WORN_PROMPT_S);
+	(void)sn_clips_play(SN_CLIP_NOT_WORN);
+	if (CONFIG_SN_NOT_WORN_REPEAT_S > 0) {
+		k_work_reschedule(k_work_delayable_from_work(w),
+				  K_SECONDS(CONFIG_SN_NOT_WORN_REPEAT_S));
+	}
+}
+static K_WORK_DELAYABLE_DEFINE(not_worn_work, not_worn_handler);
+
+static void worn_changed(bool worn)
+{
+	sn_beacon_set_worn(worn);
+	if (worn) {
+		k_work_cancel_delayable(&not_worn_work);
+		if (sn_alarm_state() == SN_ALARM_IDLE) {
+			sn_clips_stop(); /* put back on mid-prompt */
+		}
+	} else if (CONFIG_SN_NOT_WORN_PROMPT_S > 0) {
+		k_work_reschedule(&not_worn_work, K_SECONDS(CONFIG_SN_NOT_WORN_PROMPT_S));
+	}
+}
+
 static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *user)
 {
 	static const char *const names[] = {"PRESS", "HOLD", "RELEASE"};
@@ -245,8 +276,8 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 	uint32_t now = k_uptime_get_32();
 
 	if (evt->type != SN_TOUCH_HOLD) {
-		/* Touched = worn, for the dashboard (in the beacon's flags). */
-		sn_beacon_set_worn(evt->type == SN_TOUCH_PRESS);
+		/* Touched = worn: the dashboard (beacon flags) and the prompt. */
+		worn_changed(evt->type == SN_TOUCH_PRESS);
 	}
 	/* A floating or faulty sensor can toggle dozens of times a second: log at
 	 * most 10 events per second so it can't swamp the console. */
@@ -294,6 +325,7 @@ int main(void)
 	if (err) {
 		LOG_ERR("voice link unavailable: %d", err);
 	}
+	sn_clips_init(&io);
 	sn_beacon_start();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
@@ -305,7 +337,7 @@ int main(void)
 	if (err) {
 		LOG_ERR("touch sensor: %d", err);
 	} else {
-		sn_beacon_set_worn(sn_touch_is_touched(&touch));
+		worn_changed(sn_touch_is_touched(&touch));
 	}
 
 	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */
@@ -323,8 +355,8 @@ int main(void)
 	} else {
 		LOG_INF("fall detection on");
 	}
-	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan",
-		CONFIG_SN_WEARABLE_ID);
+	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
+		"f = test fall, n = not-worn prompt", CONFIG_SN_WEARABLE_ID);
 	k_work_schedule(&scan_work, K_SECONDS(3)); /* after the USB console is up */
 
 	console_init();
@@ -386,6 +418,14 @@ int main(void)
 		case 'x':
 			LOG_WRN("dropping the link (test)");
 			sn_call_test_drop();
+			break;
+		case 'f':
+			/* As if the fall checks confirmed one: prompt, grace, call. */
+			LOG_WRN("test fall");
+			sn_alarm_fall_confirmed();
+			break;
+		case 'n':
+			LOG_WRN("not-worn prompt (test): %d", sn_clips_play(SN_CLIP_NOT_WORN));
 			break;
 		default:
 			break;

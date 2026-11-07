@@ -1,4 +1,5 @@
-/* Wearable alarm: see sn_alarm.h. First version: buttons only, silent grace. */
+/* Wearable alarm: see sn_alarm.h. A fall's grace plays the fall prompt
+ * (sn_clips.h); an SOS grace is silent. */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -6,6 +7,7 @@
 #include "sn_alarm.h"
 #include "sn_beacon.h"
 #include "sn_call.h"
+#include "sn_clips.h"
 
 LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 
@@ -57,6 +59,7 @@ static void go_idle(void)
 {
 	k_work_cancel_delayable(&grace_work);
 	k_work_cancel_delayable(&relink_work);
+	sn_clips_stop();
 	sn_call_reset();
 	sn_beacon_link(false);
 	sn_beacon_set_connectable(REMOTE_CALL);
@@ -68,6 +71,7 @@ static void go_idle(void)
 static void go_live(void)
 {
 	k_work_cancel_delayable(&grace_work);
+	sn_clips_stop(); /* the call has the speaker now */
 	sn_call_go_live();
 	set_state(SN_ALARM_LIVE);
 	if (sn_call_state() != SN_CALL_LIVE) {
@@ -145,6 +149,10 @@ static void start_alarm(uint8_t k, uint32_t grace_ms)
 	sn_beacon_start();
 	set_state(SN_ALARM_GRACE);
 	k_work_reschedule(&grace_work, K_MSEC(grace_ms));
+	if (k == SN_EVT_FALL) {
+		/* "Fall detected. If this is a false alarm, press the green button." */
+		(void)sn_clips_play(SN_CLIP_FALL_PROMPT);
+	}
 }
 
 int sn_alarm_init(void)
