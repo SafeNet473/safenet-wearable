@@ -3,18 +3,20 @@
  * Keep this in step with that file if its reset/gap policy changes. */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/settings/settings.h>
-#include <string.h>
 
 #include "acquisition.h"
 #include "fall_selftest.h"
 #include "imu_fifo.h"
+#include "imu_fifo_irq.h"
 #include "fall_task.h"
 #include "event_log.h"
 #include "sn_baro.h"
+#include "sample_clock.h"
 
 LOG_MODULE_REGISTER(fall, LOG_LEVEL_INF);
 
@@ -55,6 +57,10 @@ static const AcquisitionConfig config = {
 
 static AcquisitionState acq;
 static struct fall_task_cbs cbs;
+static struct sample_clock measurement_clock;
+/* Set before acquisition_push: observer callbacks are synchronous. */
+static int64_t input_measurement_ms;
+static uint32_t sample_age_max_ms;
 
 static struct {
 	bool has_prev;
@@ -147,9 +153,11 @@ static void baro_log(int64_t now, int16_t drop)
 	if (drop != EV_NO_DROP) {
 		snprintk(d, sizeof(d), "%d", drop);
 	}
-	LOG_INF("BARO h=%d cm drop=%s cm T=%.2f C n=%u err=%u gap=%u ms nodata=%u/%u/%u",
+	LOG_INF("BARO h=%d cm drop=%s cm T=%.2f C n=%u err=%u gap=%u ms nodata=%u/%u/%u "
+		"baro_polls=%u fifo_batches=%u fifo_peak=%u fifo_ovr=%u fifo_recovery=%u",
 		(int)((h - ref_m) * 100.0f), d, (double)st.temp_c, st.samples, st.read_errors,
-		st.max_gap_ms, st.nodata_few, st.nodata_gap, st.nodata_edge);
+		st.max_gap_ms, st.nodata_few, st.nodata_gap, st.nodata_edge,
+		st.polls, st.fifo_batches, st.fifo_peak, st.fifo_overruns, st.fifo_recoveries);
 }
 
 /* Deepest point after the fall: pre-fall mean minus the lowest 400 ms mean
@@ -291,6 +299,8 @@ static struct {
 	float mg[3];
 } grav_bins[GRAV_BINS];
 static unsigned grav_next;
+static double grav_sum[3];
+static unsigned grav_n, grav_logged;
 /* grav_bins/grav_next are written by the fall thread; the calibration reads
  * them from the system work queue. hang_mg the other way round. */
 static struct k_spinlock grav_lock;
@@ -329,7 +339,7 @@ SETTINGS_STATIC_HANDLER_DEFINE(snfall, "snfall", NULL, hang_set, NULL, NULL);
 
 static int16_t angle_deg(const int16_t a[3], const int16_t b[3]);
 
-static void pose_check(void)
+static void pose_check(int64_t now)
 {
 	static int16_t last_mg[3];
 	static bool have_last, have_ref;
@@ -359,7 +369,6 @@ static void pose_check(void)
 	if (have_last && angle_deg(mean, last_mg) < POSE_NEW_DEG) {
 		return;
 	}
-	int64_t now = k_uptime_get();
 	float h;
 	int16_t height_cm = EV_NO_DROP;
 
@@ -372,34 +381,31 @@ static void pose_check(void)
 	}
 	memcpy(last_mg, mean, sizeof(last_mg));
 	have_last = true;
-	event_log_pose(mean, height_cm);
+	event_log_pose_at((uint32_t)now, mean, height_cm);
 }
 
-static void grav_sample(const AccelSample *a)
+static void grav_sample(const AccelSample *a, int64_t sample_ms)
 {
-	static double sum[3];
-	static unsigned n, logged;
-
-	sum[0] += (double)a->ax;
-	sum[1] += (double)a->ay;
-	sum[2] += (double)a->az;
-	if (++n < GRAV_BIN_SAMPLES) {
+	grav_sum[0] += (double)a->ax;
+	grav_sum[1] += (double)a->ay;
+	grav_sum[2] += (double)a->az;
+	if (++grav_n < GRAV_BIN_SAMPLES) {
 		return;
 	}
 	k_spinlock_key_t key = k_spin_lock(&grav_lock);
 	unsigned i = grav_next % GRAV_BINS;
 
-	grav_bins[i].t_ms = k_uptime_get();
+	grav_bins[i].t_ms = sample_ms;
 	for (int k = 0; k < 3; k++) {
-		grav_bins[i].mg[k] = (float)(sum[k] / n * 1000.0);
-		sum[k] = 0;
+		grav_bins[i].mg[k] = (float)(grav_sum[k] / grav_n * 1000.0);
+		grav_sum[k] = 0;
 	}
 	grav_next++;
 	k_spin_unlock(&grav_lock, key);
-	n = 0;
-	pose_check();
-	if (++logged >= GRAV_LOG_EVERY) {
-		logged = 0;
+	grav_n = 0;
+	pose_check(sample_ms);
+	if (++grav_logged >= GRAV_LOG_EVERY) {
+		grav_logged = 0;
 		LOG_INF("GRAV x=%d y=%d z=%d mg", (int)grav_bins[i].mg[0], (int)grav_bins[i].mg[1],
 			(int)grav_bins[i].mg[2]);
 	}
@@ -453,7 +459,7 @@ static void raise_fall(float score, float threshold)
 	}
 }
 
-static void confirm_sample(const AccelSample *a)
+static void confirm_sample(const AccelSample *a, int64_t now)
 {
 	double x = a->ax, y = a->ay, z = a->az;
 	double m = sqrt(x * x + y * y + z * z);
@@ -479,7 +485,6 @@ static void confirm_sample(const AccelSample *a)
 		still = std_mg <= CONFIG_SN_FALL_STILL_MG;
 	}
 
-	int64_t now = k_uptime_get();
 	int16_t drop = baro_drop_cm(confirm.trigger_ms - BARO_PRE_START_MS,
 				    confirm.trigger_ms - BARO_PRE_END_MS,
 				    now - MIN(BARO_POST_MS, (int64_t)confirm.n * SAMPLE_MS), now);
@@ -539,8 +544,8 @@ static void confirm_sample(const AccelSample *a)
 				: arm_down ? "arm down, rejected"
 				: repeat && dropped ? "repeat, not sent" : "no drop, rejected");
 	}
-	event_log_add(kind, confirm.score, confirm.threshold, confirm.f, std_mg, drop, max_drop,
-		      (uint16_t)MIN(now - confirm.trigger_ms, UINT16_MAX));
+	event_log_add_at((uint32_t)now, kind, confirm.score, confirm.threshold, confirm.f, std_mg, drop, max_drop,
+		      (uint16_t)CLAMP(now - confirm.trigger_ms, 0, UINT16_MAX));
 	if (confirm.have_pre) {
 		event_log_tilt(confirm.pre_mg, post_mg, angle_deg(confirm.pre_mg, post_mg));
 	}
@@ -555,10 +560,14 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 {
 	ARG_UNUSED(ctx);
 	wf.out++;
-	grav_sample(&o->sample);
+	int64_t sample_ms = sample_clock_ms(&measurement_clock, input_measurement_ms,
+					 o->logical_timestamp, o->bracket_timestamp);
+	sample_age_max_ms = MAX(sample_age_max_ms,
+		(uint32_t)CLAMP(k_uptime_get() - sample_ms, 0, UINT32_MAX));
+	grav_sample(&o->sample, sample_ms);
 	baro_watch();
 	if (confirm.active) {
-		confirm_sample(&o->sample);
+		confirm_sample(&o->sample, sample_ms);
 	}
 	if (d->trace.accepted_trigger) {
 		wf.triggers++;
@@ -578,7 +587,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 					     UINT16_MAX);
 
 	if (o->result == FALL_DETECTED) {
-		trace_start(k_uptime_get() - (d->event.decision - d->event.trigger) * SAMPLE_MS);
+		trace_start(sample_ms - (d->event.decision - d->event.trigger) * SAMPLE_MS);
 	}
 	if (o->result == FALL_DETECTED && cbs.imu_fall) {
 		cbs.imu_fall((float)d->event.score, (float)d->logit_threshold);
@@ -586,7 +595,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 	if (o->result != FALL_DETECTED) {
 		wf.adl++;
 		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL) && d->event.score >= EV_ADL_MIN_SCORE) {
-			event_log_add(EV_ADL, (float)d->event.score, (float)d->logit_threshold,
+			event_log_add_at((uint32_t)sample_ms, EV_ADL, (float)d->event.score, (float)d->logit_threshold,
 				      f, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, trig_ago_ms);
 		}
 		return;
@@ -594,7 +603,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 	unsigned n_target = check_samples();
 
 	if (n_target == 0) {
-		event_log_add(EV_FALL, (float)d->event.score, (float)d->logit_threshold, f,
+		event_log_add_at((uint32_t)sample_ms, EV_FALL, (float)d->event.score, (float)d->logit_threshold, f,
 			      EV_NO_STD, EV_NO_DROP, EV_NO_DROP, trig_ago_ms);
 		raise_fall((float)d->event.score, (float)d->logit_threshold);
 		return;
@@ -603,19 +612,19 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 		/* Already checking an earlier FALL. The stronger one decides: a stumble
 		 * followed by the real fall must not be judged on the stumble's check. */
 		if ((float)d->event.score <= confirm.score) {
-			event_log_add(EV_FALL_BUSY, (float)d->event.score,
+			event_log_add_at((uint32_t)sample_ms, EV_FALL_BUSY, (float)d->event.score,
 				      (float)d->logit_threshold, f, EV_NO_STD, EV_NO_DROP,
 				      EV_NO_DROP, trig_ago_ms);
 			return;
 		}
-		event_log_add(EV_FALL_BUSY, confirm.score, confirm.threshold, confirm.f, EV_NO_STD,
+		event_log_add_at((uint32_t)sample_ms, EV_FALL_BUSY, confirm.score, confirm.threshold, confirm.f, EV_NO_STD,
 			      EV_NO_DROP, EV_NO_DROP, 0);
 	}
 	confirm = (struct confirm_state){
 		.active = true,
 		.n_target = n_target,
-		/* The decision sample is arriving now; trigger was this many samples earlier. */
-		.trigger_ms = k_uptime_get() - (d->event.decision - d->event.trigger) * SAMPLE_MS,
+		/* Anchor to acquisition time, including time spent waiting in the FIFO. */
+		.trigger_ms = sample_ms - (d->event.decision - d->event.trigger) * SAMPLE_MS,
 		.score = (float)d->event.score,
 		.threshold = (float)d->logit_threshold,
 		.f = {f[0], f[1], f[2]},
@@ -623,8 +632,18 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 	confirm.have_pre = grav_pre(confirm.trigger_ms, confirm.pre_mg);
 }
 
+static void reset_measurement_history(void)
+{
+	measurement_clock = (struct sample_clock){0};
+	confirm = (struct confirm_state){0};
+	trace.active = false;
+	grav_next = grav_n = grav_logged = 0;
+	memset(grav_sum, 0, sizeof(grav_sum));
+}
+
 static bool reset_detection(void)
 {
+	reset_measurement_history();
 	wf.has_prev = false;
 	wf.resets++;
 	return acquisition_reconfigure(&acq, &config);
@@ -638,11 +657,15 @@ static void report(void)
 		return;
 	}
 	ImuFifoStats st;
+	long irq, irq_timeout;
 
 	imu_fifo_get_stats(&st);
-	LOG_INF("in=%u out=%u triggers=%u falls=%u adl=%u resets=%u bus_err=%ld ovr=%ld drops=%ld",
+	imu_fifo_get_irq_stats(&irq, &irq_timeout);
+	LOG_INF("in=%u out=%u triggers=%u falls=%u adl=%u resets=%u bus_err=%ld ovr=%ld drops=%ld "
+		"irq=%ld irq_timeout=%ld peak=%ld age_max_ms=%u",
 		wf.in, wf.out, wf.triggers, wf.falls, wf.adl, wf.resets,
-		st.bus_errors, st.overruns, st.queue_drops);
+		st.bus_errors, st.overruns, st.queue_drops, irq, irq_timeout, st.peak_entries, sample_age_max_ms);
+	sample_age_max_ms = 0;
 	wf.last_report = now;
 }
 
@@ -685,11 +708,13 @@ static void fall_thread(void *a, void *b, void *c)
 		wf.has_prev = true;
 		wf.in++;
 
+		input_measurement_ms = s.measurement_time_ms;
 		AcquisitionResult r = acquisition_push_lsm6dsox_sample(
 			&acq, s.xyz[0], s.xyz[1], s.xyz[2],
 			(uint64_t)s.sequence * SENSOR_PERIOD_TICKS);
 
 		if (r.status != TIMING_BUFFERED && r.status != TIMING_EMITTED) {
+			reset_measurement_history();
 			wf.resets++;
 			if (!acq.configured) {
 				LOG_ERR("acquisition stopped: invalid configuration");
@@ -752,6 +777,13 @@ int fall_task_start(const struct fall_task_cbs *c)
 	int err;
 
 	cbs = *c;
+	err = sample_clock_selftest();
+	if (err) {
+		LOG_ERR("measurement clock self-test FAILED: %d", err);
+		return -EIO;
+	}
+	LOG_INF("measurement clock self-test passed; diagnostic save delay %d ms",
+		EV_SAVE_DELAY_MS);
 	err = fall_workflow_selftest(&acq.detector);
 	if (err) {
 		LOG_ERR("detector self-test FAILED: %d", err);
@@ -816,8 +848,9 @@ int fall_task_calibrate_hang(int16_t out_mg[3])
 			}
 		}
 	}
-	/* A stale pose means the IMU stopped: nothing to calibrate from. */
-	if (!still || k_uptime_get() - newest_t > 1000) {
+	/* A stale pose means the IMU stopped: nothing to calibrate from. Bins carry
+	 * measurement time (sample_clock.h), up to a FIFO batch behind. */
+	if (!still || k_uptime_get() - newest_t > 1500) {
 		return -EAGAIN;
 	}
 	int16_t mg[3];

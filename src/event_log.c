@@ -103,6 +103,9 @@ static void save_work_handler(struct k_work *work)
 	static struct tilt tilt_copy[EV_FALL_LOG_LEN];
 	static struct pose_blob pose_copy;
 	static uint32_t saved_poses;
+	int64_t started_ms = k_uptime_get();
+	unsigned attempted_bytes = sizeof(copy) + sizeof(tilt_copy);
+	unsigned errors = 0;
 
 	ARG_UNUSED(work);
 	k_mutex_lock(&lock, K_FOREVER);
@@ -115,30 +118,42 @@ static void save_work_handler(struct k_work *work)
 	int err = settings_save_one("snlog/data2", &copy, sizeof(copy));
 
 	if (err) {
+		errors++;
 		LOG_ERR("save: %d", err);
 	}
 	err = settings_save_one("snlog/tilt", tilt_copy, sizeof(tilt_copy));
 	if (err) {
+		errors++;
 		LOG_ERR("save tilt: %d", err);
 	}
 	if (pose_copy.total != saved_poses) {
+		attempted_bytes += sizeof(pose_copy);
 		err = settings_save_one("snlog/pose", &pose_copy, sizeof(pose_copy));
 		if (err) {
+			errors++;
 			LOG_ERR("save pose: %d", err);
 		} else {
 			saved_poses = pose_copy.total;
 		}
 	}
 	if (trace_copy.total != saved_traces) {
+		attempted_bytes += sizeof(trace_copy);
 		err = settings_save_one("snlog/trace", &trace_copy, sizeof(trace_copy));
 		if (err) {
+			errors++;
 			LOG_ERR("save trace: %d", err);
 		} else {
 			saved_traces = trace_copy.total;
 		}
 	}
+	if (IS_ENABLED(CONFIG_SN_PERF_METRICS)) {
+		LOG_INF("PERF diagnostic_save elapsed_ms=%u attempted_payload_bytes=%u errors=%u",
+			(unsigned)(k_uptime_get() - started_ms), attempted_bytes, errors);
+	}
 }
-/* Each save stalls the CPU for 127-169 ms, so at most one per EV_SAVE_DELAY_MS. */
+/* Coalesce diagnostics from the first pending request, without postponing its
+ * deadline on every event. Boot bookkeeping below is saved immediately.
+ * Payload bytes above exclude NVS metadata/erases and unchanged-value skips. */
 static K_WORK_DELAYABLE_DEFINE(save_work, save_work_handler);
 
 void event_log_dump(void)
@@ -310,11 +325,16 @@ void event_log_tilt(const int16_t pre_mg[3], const int16_t post_mg[3], int16_t d
 
 void event_log_pose(const int16_t mg[3], int16_t height_cm)
 {
+	event_log_pose_at((uint32_t)k_uptime_get(), mg, height_cm);
+}
+
+void event_log_pose_at(uint32_t t_ms, const int16_t mg[3], int16_t height_cm)
+{
 	k_mutex_lock(&lock, K_FOREVER);
 
 	struct pose *p = &pose_data.ring[pose_data.total % EV_POSE_LEN];
 
-	p->t_ms = (uint32_t)k_uptime_get();
+	p->t_ms = t_ms;
 	p->boot = log_data.boot;
 	memcpy(p->mg, mg, sizeof(p->mg));
 	p->height_cm = height_cm;
@@ -341,6 +361,14 @@ void event_log_add(enum ev_kind kind, float score, float threshold, const float 
 		   uint16_t still_std_mg, int16_t drop_cm, int16_t max_drop_cm,
 		   uint16_t trig_ago_ms)
 {
+	event_log_add_at((uint32_t)k_uptime_get(), kind, score, threshold, features,
+			 still_std_mg, drop_cm, max_drop_cm, trig_ago_ms);
+}
+
+void event_log_add_at(uint32_t t_ms, enum ev_kind kind, float score, float threshold,
+		      const float features[3], uint16_t still_std_mg, int16_t drop_cm,
+		      int16_t max_drop_cm, uint16_t trig_ago_ms)
+{
 	int r = kind == EV_ADL ? RING_ADL
 		: kind == EV_BARO_DROP || kind == EV_BARO_RISE || kind == EV_BARO_STALL ? RING_BARO
 		: RING_FALL;
@@ -350,7 +378,7 @@ void event_log_add(enum ev_kind kind, float score, float threshold, const float 
 		tilt_data[log_data.total[r] % EV_FALL_LOG_LEN].valid = false;
 	}
 	log_data.ring[ring_start[r] + log_data.total[r] % ring_len[r]] = (struct ev){
-		.t_ms = (uint32_t)k_uptime_get(),
+		.t_ms = t_ms,
 		.boot = log_data.boot,
 		.kind = kind,
 		.std_mg = still_std_mg,

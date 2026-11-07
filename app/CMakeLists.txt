@@ -13,13 +13,16 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(safenet_wearable_voice)
 
 file(GLOB fall_sources ${FALL_ALGO}/src/*.c)
-list(FILTER fall_sources EXCLUDE REGEX "/(main|barometer)\\.c$")
+# wearable/src/imu_fifo.c (INT1-driven FIFO, high_sleep) replaces fall_algo's.
+list(FILTER fall_sources EXCLUDE REGEX "/(main|barometer|imu_fifo)\\.c$")
 set_source_files_properties(${fall_sources} PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
 
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../wearable/src)
 target_sources(app PRIVATE
   ${fall_sources}
   ${W}/fall_task.c
+  ${W}/imu_fifo.c
+  ${W}/sample_clock_test.c
   ${W}/event_log.c
   ${W}/sn_baro.c
   ${W}/sn_touch.c
@@ -36,3 +39,6 @@ target_sources(app PRIVATE
 # safenet_proto.h lives at the repo root.
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio ${FALL_ALGO}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common)
+if(CONFIG_SN_PERF_METRICS)
+  target_sources(app PRIVATE ${W}/profile_metrics.c)
+endif()

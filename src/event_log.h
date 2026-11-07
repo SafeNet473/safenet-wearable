@@ -4,17 +4,18 @@
  * Three rings, so one kind can't push out another:
  * classifier FALLs and what the checks made of them; barometer height changes
  * and stalls; ADLs scoring at least EV_ADL_MIN_SCORE (with CONFIG_SN_EVLOG_ADL).
- * Saved through settings (NVS) at most every EV_SAVE_DELAY_MS, so it survives a
- * power loss once that time has passed. event_log_dump() prints them as one
+ * Diagnostics are batched for EV_SAVE_DELAY_MS from the first pending update.
+ * They survive power loss only after a successful save; boot bookkeeping is
+ * saved immediately. event_log_dump() prints them as one
  * "EVLOG" line per event, oldest first. With a USB console that happens each
- * time a terminal opens the port, so nothing is lost at boot and no reset is
- * needed; with a plain UART console, at boot. */
+ * time a terminal opens the port, so no reset is needed; with a plain UART
+ * console, at boot. */
 #include <stdint.h>
 
 #define EV_FALL_LOG_LEN 48
 #define EV_BARO_LOG_LEN 24
 #define EV_ADL_LOG_LEN  24
-#define EV_SAVE_DELAY_MS 5000
+#define EV_SAVE_DELAY_MS CONFIG_SN_EVLOG_SAVE_DELAY_MS
 #define EV_ADL_MIN_SCORE -2.0 /* walking scores about -5: it would fill the ring */
 
 enum ev_kind {
@@ -59,11 +60,17 @@ void event_log_add(enum ev_kind kind, float score, float threshold, const float 
 		   uint16_t still_std_mg, int16_t drop_cm, int16_t max_drop_cm,
 		   uint16_t trig_ago_ms);
 
+/* Same record format, with measurement uptime rather than processing uptime. */
+void event_log_add_at(uint32_t t_ms, enum ev_kind kind, float score, float threshold,
+		      const float features[3], uint16_t still_std_mg, int16_t drop_cm,
+		      int16_t max_drop_cm, uint16_t trig_ago_ms);
+
 /* A new held pose: gravity direction (mg) and height (cm from the first pose of
  * this boot, EV_NO_DROP if unknown), logged whenever the wrist has settled at a
  * new angle. Printed as "EVPOSE" lines. */
 #define EV_POSE_LEN 64
 void event_log_pose(const int16_t mg[3], int16_t height_cm);
+void event_log_pose_at(uint32_t t_ms, const int16_t mg[3], int16_t height_cm);
 
 /* Any thread, right after the event_log_add() of a checked FALL: gravity
  * direction before the trigger and during the stillness check (mg), and the
