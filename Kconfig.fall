@@ -20,8 +20,14 @@ config SN_FALL_CONFIRM_MS
 
 config SN_FALL_STILL_MG
 	int "Max std of |accel| during the stillness check (milli-g)"
-	default 300
+	default 600
 	help
+	  600 since 2026-11-07, to catch more real falls: staged falls where
+	  the person kept moving after landing read 555 and 921 mg, and 555
+	  was missed at 300. Arm-movement false alarms (357-494 mg below) now
+	  pass this check and are left to the barometer and the arm checks
+	  (which need the arm-hanging calibration).
+	  Was 300.
 	  Was 250: on 2026-10-24 that rejected test falls where the person
 	  moved afterwards (real falls 50-212 mg, rejected 338-1763 mg). The
 	  barometer check now does most of the filtering.

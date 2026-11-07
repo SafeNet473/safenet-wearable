@@ -16,6 +16,8 @@ The clips in the repo were made 2026-11-07 with Piper (en_US-lessac-medium,
 --length-scale 1.1):
   fall      "Fall detected. If this is a false alarm, please press the green button."
   not_worn  "Please put on your wearable."
+  calibrated    "Calibrated."
+  calib_failed  "Hold still with your arm down, then try again."
 """
 
 import argparse
@@ -27,7 +29,8 @@ import sys
 
 RATE, FRAME_US, PCM_N = 16000, 10000, 160
 NAMES = {"fall": "SN_CLIP_FALL_PROMPT", "sos": "SN_CLIP_SOS_PROMPT",
-         "cancelled": "SN_CLIP_CANCELLED", "not_worn": "SN_CLIP_NOT_WORN"}
+         "cancelled": "SN_CLIP_CANCELLED", "not_worn": "SN_CLIP_NOT_WORN",
+         "calibrated": "SN_CLIP_CALIBRATED", "calib_failed": "SN_CLIP_CALIB_FAILED"}
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "wearable", "src",
                    "sn_clips_data.c")
 

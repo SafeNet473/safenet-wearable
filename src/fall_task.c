@@ -6,6 +6,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/settings/settings.h>
+#include <string.h>
 
 #include "acquisition.h"
 #include "fall_selftest.h"
@@ -289,6 +291,41 @@ static struct {
 	float mg[3];
 } grav_bins[GRAV_BINS];
 static unsigned grav_next;
+/* grav_bins/grav_next are written by the fall thread; the calibration reads
+ * them from the system work queue. hang_mg the other way round. */
+static struct k_spinlock grav_lock;
+
+/* "Arm hanging" (fall_task.h). */
+static int16_t hang_mg[3] = {CONFIG_SN_FALL_HANG_X_MG, CONFIG_SN_FALL_HANG_Y_MG,
+			     CONFIG_SN_FALL_HANG_Z_MG};
+static bool hang_calibrated;
+
+static bool about_1g(const int16_t mg[3])
+{
+	float m = sqrtf((float)mg[0] * mg[0] + (float)mg[1] * mg[1] + (float)mg[2] * mg[2]);
+
+	return m > 700.0f && m < 1300.0f;
+}
+
+static int hang_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
+{
+	int16_t mg[3];
+
+	if (strcmp(name, "hang") != 0 || len != sizeof(mg)) {
+		return -ENOENT;
+	}
+	if (read_cb(cb_arg, mg, sizeof(mg)) != sizeof(mg)) {
+		return -EIO;
+	}
+	if (about_1g(mg)) {
+		K_SPINLOCK(&grav_lock) {
+			memcpy(hang_mg, mg, sizeof(hang_mg));
+			hang_calibrated = true;
+		}
+	}
+	return 0;
+}
+SETTINGS_STATIC_HANDLER_DEFINE(snfall, "snfall", NULL, hang_set, NULL, NULL);
 
 static int16_t angle_deg(const int16_t a[3], const int16_t b[3]);
 
@@ -349,13 +386,16 @@ static void grav_sample(const AccelSample *a)
 	if (++n < GRAV_BIN_SAMPLES) {
 		return;
 	}
-	unsigned i = grav_next++ % GRAV_BINS;
+	k_spinlock_key_t key = k_spin_lock(&grav_lock);
+	unsigned i = grav_next % GRAV_BINS;
 
 	grav_bins[i].t_ms = k_uptime_get();
 	for (int k = 0; k < 3; k++) {
 		grav_bins[i].mg[k] = (float)(sum[k] / n * 1000.0);
 		sum[k] = 0;
 	}
+	grav_next++;
+	k_spin_unlock(&grav_lock, key);
 	n = 0;
 	pose_check();
 	if (++logged >= GRAV_LOG_EVERY) {
@@ -448,17 +488,23 @@ static void confirm_sample(const AccelSample *a)
 	 * -78..+15 cm there while reaching 25-88 cm, as the reading came back up. */
 	bool dropped = BARO_MIN_DROP_CM == 0 || max_drop == EV_NO_DROP ||
 		       max_drop >= BARO_MIN_DROP_CM;
-	static const int16_t hang_mg[3] = {CONFIG_SN_FALL_HANG_X_MG, CONFIG_SN_FALL_HANG_Y_MG,
-					   CONFIG_SN_FALL_HANG_Z_MG};
+	int16_t hang_ref[3];
 	int16_t post_mg[3];
+	bool calibrated;
+
+	/* The arm checks need this wearable's "arm hanging": another board's, or
+	 * one mounted differently, rejects real falls (2026-11-07: 3 of 5). */
+	fall_task_hang_ref(hang_ref, &calibrated);
 
 	for (int k = 0; k < 3; k++) {
 		post_mg[k] = (int16_t)(confirm.axis_sum[k] / confirm.n * 1000.0);
 	}
-	int16_t hang_deg = angle_deg(post_mg, hang_mg);
-	bool arm_down = CONFIG_SN_FALL_HANG_MAX_DEG > 0 && hang_deg <= CONFIG_SN_FALL_HANG_MAX_DEG;
-	int16_t pre_deg = confirm.have_pre ? angle_deg(confirm.pre_mg, hang_mg) : 0;
-	bool arm_up = CONFIG_SN_FALL_PRE_MAX_DEG > 0 && pre_deg > CONFIG_SN_FALL_PRE_MAX_DEG;
+	int16_t hang_deg = angle_deg(post_mg, hang_ref);
+	bool arm_down = calibrated && CONFIG_SN_FALL_HANG_MAX_DEG > 0 &&
+			hang_deg <= CONFIG_SN_FALL_HANG_MAX_DEG;
+	int16_t pre_deg = confirm.have_pre ? angle_deg(confirm.pre_mg, hang_ref) : 0;
+	bool arm_up = calibrated && CONFIG_SN_FALL_PRE_MAX_DEG > 0 &&
+		      pre_deg > CONFIG_SN_FALL_PRE_MAX_DEG;
 	static int64_t last_alert_ms;
 	static bool alerted;
 	bool repeat = alerted && now - last_alert_ms < CONFIG_SN_FALL_REPEAT_S * 1000;
@@ -474,8 +520,9 @@ static void confirm_sample(const AccelSample *a)
 		alerted = true;
 	}
 
-	LOG_INF("fall check: %d deg from arm hanging (min %d), %d before (max %d)", hang_deg,
-		CONFIG_SN_FALL_HANG_MAX_DEG, pre_deg, CONFIG_SN_FALL_PRE_MAX_DEG);
+	LOG_INF("fall check: %d deg from arm hanging (min %d), %d before (max %d)%s", hang_deg,
+		CONFIG_SN_FALL_HANG_MAX_DEG, pre_deg, CONFIG_SN_FALL_PRE_MAX_DEG,
+		calibrated ? "" : ", arm checks off (not calibrated)");
 
 	if (drop == EV_NO_DROP) {
 		LOG_INF("fall check: std=%u mg (max %u), baro drop n/a (min %d cm) -> %s",
@@ -734,4 +781,57 @@ int fall_task_start(const struct fall_task_cbs *c)
 		CONFIG_SN_FALL_CONFIRM_MS, CONFIG_SN_FALL_STILL_MG,
 		sn_baro_ready() ? "on" : "absent", BARO_MIN_DROP_CM);
 	return 0;
+}
+
+void fall_task_hang_ref(int16_t out_mg[3], bool *calibrated)
+{
+	K_SPINLOCK(&grav_lock) {
+		memcpy(out_mg, hang_mg, sizeof(hang_mg));
+		if (calibrated) {
+			*calibrated = hang_calibrated;
+		}
+	}
+}
+
+int fall_task_calibrate_hang(int16_t out_mg[3])
+{
+	float sum[3] = {0};
+	bool still = true;
+	int64_t newest_t = 0;
+
+	K_SPINLOCK(&grav_lock) {
+		if (grav_next < POSE_BINS) {
+			still = false;
+			K_SPINLOCK_BREAK;
+		}
+		const float *newest = grav_bins[(grav_next - 1) % GRAV_BINS].mg;
+
+		newest_t = grav_bins[(grav_next - 1) % GRAV_BINS].t_ms;
+		for (unsigned b = 0; b < POSE_BINS && still; b++) {
+			const float *mg = grav_bins[(grav_next - 1 - b) % GRAV_BINS].mg;
+
+			for (int k = 0; k < 3; k++) {
+				still = still && fabsf(mg[k] - newest[k]) <= POSE_STILL_MG;
+				sum[k] += mg[k];
+			}
+		}
+	}
+	/* A stale pose means the IMU stopped: nothing to calibrate from. */
+	if (!still || k_uptime_get() - newest_t > 1000) {
+		return -EAGAIN;
+	}
+	int16_t mg[3];
+
+	for (int k = 0; k < 3; k++) {
+		mg[k] = (int16_t)(sum[k] / POSE_BINS);
+	}
+	if (!about_1g(mg)) {
+		return -ERANGE;
+	}
+	K_SPINLOCK(&grav_lock) {
+		memcpy(hang_mg, mg, sizeof(hang_mg));
+		hang_calibrated = true;
+	}
+	memcpy(out_mg, mg, sizeof(mg));
+	return settings_save_one("snfall/hang", mg, sizeof(mg));
 }

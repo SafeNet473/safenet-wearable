@@ -16,6 +16,8 @@ enum sn_clip {
 	SN_CLIP_SOS_PROMPT  = 1, /* "calling for help, press green to cancel"; 3 s at most */
 	SN_CLIP_CANCELLED   = 2, /* "cancelled" */
 	SN_CLIP_NOT_WORN    = 3, /* "please put on your wearable" */
+	SN_CLIP_CALIBRATED  = 4, /* arm-hanging calibration saved */
+	SN_CLIP_CALIB_FAILED = 5, /* "hold still with your arm down, then try again" */
 	SN_CLIP_COUNT,
 };
 

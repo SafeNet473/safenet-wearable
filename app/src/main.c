@@ -7,6 +7,8 @@
  *
  * Buttons (boards/<board>.overlay aliases sn-red, sn-green; to GND, pull-up):
  * a press after SN_BUTTON_DEBOUNCE_MS of steady low is the same as the keys.
+ * Holding green SN_CALIBRATE_HOLD_MS with no alarm running calibrates "arm
+ * hanging" for the fall checks (as the c key): wear it, let the arm hang still.
  * Console keys stand in for the buttons:
  *   r  red: SOS, call after SN_GRACE_SOS_MS
  *   g  green: cancel during the grace period
@@ -35,6 +37,7 @@
 #include "sn_txpower.h"
 #include "sn_touch.h"
 #include "sn_clips.h"
+#include "fall_task.h"
 #include "fall_task.h"
 #include "event_log.h"
 #include "i2s_mic.h"
@@ -240,16 +243,50 @@ static void imu_retry_handler(struct k_work *w)
 /* ---- Red and green buttons ---------------------------------------------- */
 
 #define SN_BUTTON_DEBOUNCE_MS 30
+#define SN_CALIBRATE_HOLD_MS  5000
+
+/* Arm-hanging calibration (fall_task.h), spoken: the wearer can't see a log. */
+static void calibrate_hang(void)
+{
+	int16_t mg[3];
+	int err;
+
+	if (sn_alarm_state() != SN_ALARM_IDLE) {
+		return;
+	}
+	err = fall_task_calibrate_hang(mg);
+	if (err == -EAGAIN || err == -ERANGE) {
+		LOG_WRN("calibration: not held still (%d)", err);
+		(void)sn_clips_play(SN_CLIP_CALIB_FAILED);
+		return;
+	}
+	LOG_WRN("calibration: arm hanging = [%d %d %d] mg%s", mg[0], mg[1], mg[2],
+		err ? " (not saved)" : ", saved");
+	(void)sn_clips_play(SN_CLIP_CALIBRATED);
+}
 
 #if DT_NODE_EXISTS(DT_ALIAS(sn_red)) && DT_NODE_EXISTS(DT_ALIAS(sn_green))
 struct sn_button {
 	struct gpio_dt_spec pin;
 	struct gpio_callback cb;
 	struct k_work_delayable debounce;
+	struct k_work_delayable hold;
 	bool down; /* the last debounced state */
 	const char *name;
 	void (*pressed)(void);
+	void (*held)(void); /* still down hold_ms after the press; NULL = none */
+	uint32_t hold_ms;
 };
+
+static void button_held(struct k_work *w)
+{
+	struct sn_button *b = CONTAINER_OF(k_work_delayable_from_work(w), struct sn_button, hold);
+
+	if (b->down && gpio_pin_get_dt(&b->pin) == 1) {
+		LOG_WRN("%s button held %u ms", b->name, b->hold_ms);
+		b->held();
+	}
+}
 
 static void button_debounced(struct k_work *w)
 {
@@ -264,6 +301,11 @@ static void button_debounced(struct k_work *w)
 	if (down) {
 		LOG_WRN("%s button", b->name);
 		b->pressed();
+		if (b->held) {
+			k_work_reschedule(&b->hold, K_MSEC(b->hold_ms));
+		}
+	} else {
+		k_work_cancel_delayable(&b->hold);
 	}
 }
 
@@ -278,7 +320,8 @@ static struct sn_button buttons[] = {
 	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_red), gpios), .name = "RED",
 	 .pressed = sn_alarm_red_pressed},
 	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_green), gpios), .name = "GREEN",
-	 .pressed = sn_alarm_green_pressed},
+	 .pressed = sn_alarm_green_pressed, .held = calibrate_hang,
+	 .hold_ms = SN_CALIBRATE_HOLD_MS},
 };
 
 static void buttons_init(void)
@@ -288,6 +331,7 @@ static void buttons_init(void)
 		int err = gpio_is_ready_dt(&b->pin) ? 0 : -ENODEV;
 
 		k_work_init_delayable(&b->debounce, button_debounced);
+		k_work_init_delayable(&b->hold, button_held);
 		if (!err) {
 			err = gpio_pin_configure_dt(&b->pin, GPIO_INPUT);
 		}
@@ -436,7 +480,17 @@ int main(void)
 		LOG_INF("fall detection on");
 	}
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
-		"f = test fall, n = not-worn prompt", CONFIG_SN_WEARABLE_ID);
+		"f = test fall, n = not-worn prompt, c = calibrate arm hanging",
+		CONFIG_SN_WEARABLE_ID);
+	{
+		int16_t ref[3];
+		bool cal;
+
+		fall_task_hang_ref(ref, &cal);
+		LOG_INF("arm hanging: [%d %d %d] mg, %s", ref[0], ref[1], ref[2],
+			cal ? "calibrated" : "NOT calibrated: arm checks off until it is "
+			"(hold green 5 s, arm hanging)");
+	}
 	k_work_schedule(&scan_work, K_SECONDS(3)); /* after the USB console is up */
 
 	console_init();
@@ -503,6 +557,9 @@ int main(void)
 			/* As if the fall checks confirmed one: prompt, grace, call. */
 			LOG_WRN("test fall");
 			sn_alarm_fall_confirmed();
+			break;
+		case 'c':
+			calibrate_hang();
 			break;
 		case 'n':
 			LOG_WRN("not-worn prompt (test): %d", sn_clips_play(SN_CLIP_NOT_WORN));

@@ -31,6 +31,18 @@ struct fall_task_cbs {
  * setup failed (the wearable keeps running without fall detection). */
 int fall_task_start(const struct fall_task_cbs *cbs);
 
+/* "Arm hanging" gravity, the reference for the arm-up and arm-down checks.
+ * Starts as CONFIG_SN_FALL_HANG_*_MG; a calibration saved in settings
+ * ("snfall/hang") replaces it at boot, since it depends on how the IMU sits.
+ *
+ * Calibrate: take the current held pose as hanging and save it. Wear it with
+ * the arm hanging still first. Returns 0 (out = the new reference, mg),
+ * -EAGAIN if the wrist wasn't held still for the last 2 s, -ERANGE if that
+ * wasn't about 1 g, or a settings error (the new reference is then still used
+ * until reboot). */
+int fall_task_calibrate_hang(int16_t out_mg[3]);
+void fall_task_hang_ref(int16_t out_mg[3], bool *calibrated);
+
 /* Diagnostics: log the IMU's key registers next to the values set up. */
 void fall_task_imu_dump(void);
 
