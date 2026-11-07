@@ -244,6 +244,10 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 	static uint32_t window_ms, in_window, suppressed;
 	uint32_t now = k_uptime_get_32();
 
+	if (evt->type != SN_TOUCH_HOLD) {
+		/* Touched = worn, for the dashboard (in the beacon's flags). */
+		sn_beacon_set_worn(evt->type == SN_TOUCH_PRESS);
+	}
 	/* A floating or faulty sensor can toggle dozens of times a second: log at
 	 * most 10 events per second so it can't swamp the console. */
 	if (now - window_ms >= 1000) {
@@ -300,6 +304,8 @@ int main(void)
 	}
 	if (err) {
 		LOG_ERR("touch sensor: %d", err);
+	} else {
+		sn_beacon_set_worn(sn_touch_is_touched(&touch));
 	}
 
 	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */

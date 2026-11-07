@@ -51,5 +51,10 @@ void sn_beacon_set_connectable(bool connectable);
 /* An anchor's link came up or went down (from sn_call's state changes). */
 void sn_beacon_link(bool up);
 
+/* Worn state from the touch sensor: sets SN_WEAR_F_TOUCH, and SN_WEAR_F_WORN
+ * while touched, in the top bits of the advertised event_kind (safenet_proto.h).
+ * Until the first call the flags stay 0: anchors and the dashboard show no worn info. */
+void sn_beacon_set_worn(bool worn);
+
 /* Advertising TX power, dBm; the controller picks the nearest level. */
 void sn_beacon_set_tx_power(int8_t dbm);

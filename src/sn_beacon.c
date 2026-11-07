@@ -28,6 +28,7 @@ static const struct bt_data ad[] = {
 static K_MUTEX_DEFINE(lock);
 static uint16_t event_seq;
 static uint8_t event_kind;
+static uint8_t wear_flags; /* SN_WEAR_F_*, 0 until sn_beacon_set_worn() */
 static bool running, connectable, link;
 static int8_t adv_dbm = 0;
 static int64_t fast_until;
@@ -77,7 +78,7 @@ static void adv_handler(struct k_work *w)
 	int8_t sel = 0;
 
 	adv.event_seq = sys_cpu_to_le16(event_seq);
-	adv.event_kind = event_kind;
+	adv.event_kind = event_kind | wear_flags;
 	(void)bt_le_adv_stop();
 	if (on) {
 		err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), NULL, 0);
@@ -156,6 +157,20 @@ void sn_beacon_link(bool up)
 	link = up;
 	k_mutex_unlock(&lock);
 	update();
+}
+
+void sn_beacon_set_worn(bool worn)
+{
+	uint8_t f = SN_WEAR_F_TOUCH | (worn ? SN_WEAR_F_WORN : 0);
+
+	k_mutex_lock(&lock, K_FOREVER);
+	bool changed = wear_flags != f;
+
+	wear_flags = f;
+	k_mutex_unlock(&lock);
+	if (changed) {
+		update();
+	}
 }
 
 void sn_beacon_set_tx_power(int8_t dbm)
