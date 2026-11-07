@@ -5,6 +5,8 @@
  * alarm (SN_GRACE_FALL_MS), if not nothing happens. A missing IMU leaves fall
  * detection off and the rest running.
  *
+ * Buttons (boards/<board>.overlay aliases sn-red, sn-green; to GND, pull-up):
+ * a press after SN_BUTTON_DEBOUNCE_MS of steady low is the same as the keys.
  * Console keys stand in for the buttons:
  *   r  red: SOS, call after SN_GRACE_SOS_MS
  *   g  green: cancel during the grace period
@@ -235,6 +237,83 @@ static void imu_retry_handler(struct k_work *w)
 	LOG_WRN("fall detection on (IMU answered after boot)");
 }
 
+/* ---- Red and green buttons ---------------------------------------------- */
+
+#define SN_BUTTON_DEBOUNCE_MS 30
+
+#if DT_NODE_EXISTS(DT_ALIAS(sn_red)) && DT_NODE_EXISTS(DT_ALIAS(sn_green))
+struct sn_button {
+	struct gpio_dt_spec pin;
+	struct gpio_callback cb;
+	struct k_work_delayable debounce;
+	bool down; /* the last debounced state */
+	const char *name;
+	void (*pressed)(void);
+};
+
+static void button_debounced(struct k_work *w)
+{
+	struct sn_button *b = CONTAINER_OF(k_work_delayable_from_work(w), struct sn_button,
+					   debounce);
+	bool down = gpio_pin_get_dt(&b->pin) == 1;
+
+	if (down == b->down) {
+		return;
+	}
+	b->down = down;
+	if (down) {
+		LOG_WRN("%s button", b->name);
+		b->pressed();
+	}
+}
+
+static void button_edge(const struct device *port, struct gpio_callback *cb, uint32_t pins)
+{
+	struct sn_button *b = CONTAINER_OF(cb, struct sn_button, cb);
+
+	k_work_reschedule(&b->debounce, K_MSEC(SN_BUTTON_DEBOUNCE_MS));
+}
+
+static struct sn_button buttons[] = {
+	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_red), gpios), .name = "RED",
+	 .pressed = sn_alarm_red_pressed},
+	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_green), gpios), .name = "GREEN",
+	 .pressed = sn_alarm_green_pressed},
+};
+
+static void buttons_init(void)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(buttons); i++) {
+		struct sn_button *b = &buttons[i];
+		int err = gpio_is_ready_dt(&b->pin) ? 0 : -ENODEV;
+
+		k_work_init_delayable(&b->debounce, button_debounced);
+		if (!err) {
+			err = gpio_pin_configure_dt(&b->pin, GPIO_INPUT);
+		}
+		if (!err) {
+			err = gpio_pin_interrupt_configure_dt(&b->pin, GPIO_INT_EDGE_BOTH);
+		}
+		if (!err) {
+			gpio_init_callback(&b->cb, button_edge, BIT(b->pin.pin));
+			err = gpio_add_callback_dt(&b->pin, &b->cb);
+		}
+		/* Held at boot: not a press until it's let go and pressed again. */
+		b->down = !err && gpio_pin_get_dt(&b->pin) == 1;
+		if (err) {
+			LOG_ERR("%s button: %d", b->name, err);
+		}
+	}
+	LOG_INF("buttons: red P%d.%02d, green P%d.%02d (to GND)",
+		buttons[0].pin.port == DEVICE_DT_GET(DT_NODELABEL(gpio1)), buttons[0].pin.pin,
+		buttons[1].pin.port == DEVICE_DT_GET(DT_NODELABEL(gpio1)), buttons[1].pin.pin);
+}
+#else
+static void buttons_init(void)
+{
+}
+#endif
+
 /* ---- Touch -------------------------------------------------------------- */
 
 static struct sn_touch touch;
@@ -327,6 +406,7 @@ int main(void)
 	}
 	sn_clips_init(&io);
 	sn_beacon_start();
+	buttons_init();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
 

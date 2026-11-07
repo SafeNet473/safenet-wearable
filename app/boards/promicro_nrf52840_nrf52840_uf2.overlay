@@ -42,7 +42,24 @@
 		};
 	};
 
+	/* Red (SOS) and green (cancel) buttons, each between its pin and GND:
+	 * internal pull-up, pressed = low. P1.11 (D14) and P1.13 (D15) sit next
+	 * to the touch sensor's P1.15 on the board's right edge. */
+	sn_buttons {
+		compatible = "gpio-keys";
+		red_button: red {
+			gpios = <&gpio1 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			label = "Red (SOS)";
+		};
+		green_button: green {
+			gpios = <&gpio1 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			label = "Green (cancel)";
+		};
+	};
+
 	aliases {
 		touch0 = &touch0;
+		sn-red = &red_button;
+		sn-green = &green_button;
 	};
 };
