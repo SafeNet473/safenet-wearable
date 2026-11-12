@@ -175,6 +175,7 @@ unless noted. One change per row, cumulative.
 | Audio path only for prompts and live calls | 2.74 mA | 20/s | floor 1.5-1.6 mA |
 | INT1 watermark 104 (0.5 s) + burst FIFO reads | 2.36 mA | 13.5/s | 2 INT1 wake-ups/s, 104 samples each |
 | USB device enabled only while VBUS is present | 1.11 mA | | floor 1.61 -> 0.32 mA: USBD enabled with no cable kept the HF crystal on |
+| GPIO edges by SENSE, not 4 GPIOTE IN channels | 1.10 mA | | floor 0.29-0.30 -> 0.28 mA |
 
 Regulators, switched at run time over SWD (DCDCEN0/DCDCEN), idle: LDO/LDO 2.69
 mA, REG1 DC/DC +0.13 mA, REG0 DC/DC +1.48 mA. Both stay on LDO (board .dts).
@@ -200,4 +201,18 @@ charges into VBAT whenever USB is present. With a bench supply on VBAT, drive
 P1.10 (/CE) high first (over SWD: P1 OUTSET 0x50000808 = 0x400, PIN_CNF[10]
 0x50000A28 = 3), or take the supply off. On wearable #1 the missing TS
 resistor also blocks charging (TS fault), but don't rely on it.
+
+Sensor settings, switched at run time with the CONFIG_SN_POWERTEST hook
+(wearable/src/sn_powertest.h; floor = median of a fast capture):
+
+| Setting | Floor | Average |
+|---|---|---|
+| IMU high-performance on, barometer AVG 32 (current setup) | 0.29 mA | 1.09 mA |
+| IMU high-performance off (CTRL6_C XL_HM_MODE) | 0.23 mA | 1.06 mA |
+| Barometer AVG 16 / 8 / 4 | 0.32 / 0.30 / 0.28 mA | within noise |
+
+IMU high-performance off saves about 0.06 mA but raises the accelerometer
+noise; it needs the fall checks re-validated before it goes in. Barometer
+averaging makes no measurable difference. The fall detector's compute (about
+55 ms per 0.5 s batch, roughly 0.6 mA) is now the largest item.
 

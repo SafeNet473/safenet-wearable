@@ -126,12 +126,18 @@
 	status = "okay";
 };
 
+/* Edge interrupts through the port's SENSE mechanism, not GPIOTE IN channels:
+ * four channels in event mode (IMU INT1, touch OUT, both buttons) held the
+ * floor 0.07 mA higher (0.303 vs 0.233 mA on VBAT, 2026-11-12). All four are
+ * level signals that stay put until handled, so SENSE doesn't miss them. */
 &gpio0 {
 	status = "okay";
+	sense-edge-mask = <(BIT(27))>;          /* IMU INT1 */
 };
 
 &gpio1 {
 	status = "okay";
+	sense-edge-mask = <(BIT(13) | BIT(14) | BIT(15))>; /* touch OUT, B1, B2 */
 };
 
 &i2c1 {

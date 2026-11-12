@@ -121,4 +121,11 @@ config SN_WEARABLE_VOICE
 	select FPU
 	select I2S
 
+config SN_POWERTEST
+	bool "Bench power test hook: sensor settings over SWD"
+	help
+	  Adds sn_powertest (wearable/src/sn_powertest.h), a RAM block a
+	  debugger writes to change IMU and barometer settings at run time
+	  for current measurements. Bench builds only.
+
 source "Kconfig.zephyr"

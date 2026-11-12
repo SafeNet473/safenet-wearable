@@ -46,3 +46,8 @@ target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/
 if(CONFIG_SN_PERF_METRICS)
   target_sources(app PRIVATE ${W}/profile_metrics.c)
 endif()
+
+# Bench power test hook (sensor settings over SWD), never in a release build.
+if(CONFIG_SN_POWERTEST)
+  target_sources(app PRIVATE ${W}/sn_powertest.c)
+endif()

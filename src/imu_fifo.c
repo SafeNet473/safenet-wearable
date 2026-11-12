@@ -13,6 +13,7 @@
 #include <zephyr/sys/byteorder.h>
 #include "barometer.h"
 #include "imu_fifo.h"
+#include "sn_powertest.h"
 
 #define FIFO_POLL_MS 10
 #define BAROMETER_POLL_MS 20
@@ -292,6 +293,7 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
              * detector. Same owner for both sensors; no additional wire. */
             barometer_poll();
         }
+        sn_powertest_poll(); /* bench builds only: this thread owns the I2C bus */
         int drain_err = drain_fifo();
         if (use_irq && k_sem_count_get(&fifo_irq) > 0) {
             /* INT1 fired again while the drain ran (one long burst plus the
