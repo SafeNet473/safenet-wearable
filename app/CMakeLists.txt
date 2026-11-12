@@ -29,6 +29,7 @@ target_sources(app PRIVATE
   src/main.c
   ${W}/sn_alarm.c
   ${W}/sn_beacon.c
+  ${W}/sn_battery.c
   ${W}/sn_call.c
   ${W}/sn_clips.c
   ${W}/sn_clips_data.c

@@ -1,5 +1,6 @@
 /* Wearable beacon: see sn_beacon.h. */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
@@ -20,10 +21,16 @@ static sn_adv_t adv = {
 	.company = sys_cpu_to_le16(SN_COMPANY_ID),
 	.wearable_id = CONFIG_SN_WEARABLE_ID,
 };
+static sn_batt_ad_t batt_ad = {.uuid = sys_cpu_to_le16(SN_BATT_UUID16)};
+/* The battery Service Data goes last: it's sent only once sn_beacon_set_battery()
+ * has a reading (n_ad = 3), and old anchors stop parsing at sn_adv_t anyway.
+ * 3 + 10 + 7 = 20 of the 31 bytes. */
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
 	BT_DATA(BT_DATA_MANUFACTURER_DATA, &adv, sizeof(adv)),
+	BT_DATA(BT_DATA_SVC_DATA16, &batt_ad, sizeof(batt_ad)),
 };
+static size_t n_ad = ARRAY_SIZE(ad) - 1;
 
 static K_MUTEX_DEFINE(lock);
 static uint16_t event_seq;
@@ -81,7 +88,7 @@ static void adv_handler(struct k_work *w)
 	adv.event_kind = event_kind | wear_flags;
 	(void)bt_le_adv_stop();
 	if (on) {
-		err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), NULL, 0);
+		err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
 		if (err) {
 			/* Typically the last connection isn't freed yet. */
 			k_work_reschedule(&adv_work, K_MSEC(RETRY_MS));
@@ -191,6 +198,25 @@ void sn_beacon_set_connectable(bool c)
 	bool changed = connectable != c;
 
 	connectable = c;
+	k_mutex_unlock(&lock);
+	if (changed) {
+		update();
+	}
+}
+
+void sn_beacon_set_battery(const sn_batt_t *b)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	/* Restarting advertising for 20 mV of noise isn't worth it: a new
+	 * percentage or state, or a 40 mV move, is. */
+	bool changed = n_ad != ARRAY_SIZE(ad) || b->pct != batt_ad.batt.pct ||
+		       b->state != batt_ad.batt.state ||
+		       abs((int)b->vbat20 - (int)batt_ad.batt.vbat20) >= 2;
+
+	if (changed) {
+		batt_ad.batt = *b;
+		n_ad = ARRAY_SIZE(ad);
+	}
 	k_mutex_unlock(&lock);
 	if (changed) {
 		update();

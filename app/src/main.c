@@ -36,6 +36,7 @@
 #include "sn_call.h"
 #include "sn_txpower.h"
 #include "sn_touch.h"
+#include "sn_battery.h"
 #include "sn_clips.h"
 #include "fall_task.h"
 #include "fall_task.h"
@@ -474,6 +475,7 @@ int main(void)
 	}
 	sn_clips_init(&io);
 	sn_beacon_start();
+	(void)sn_battery_init(); /* -ENODEV on the breadboard: no battery data */
 	buttons_init();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
@@ -544,6 +546,15 @@ int main(void)
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
 			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
+			{
+				sn_batt_t b;
+				uint16_t mv;
+
+				if (sn_battery_get(&b, &mv)) {
+					LOG_INF("battery: %u mV, %u %%, %s", mv, b.pct,
+						sn_battery_state_str(b.state));
+				}
+			}
 			LOG_INF("cis: tx_unacked=%u flushed=%u last_sub=%u retx=%u crc=%u "
 				"rx_unreceived=%u dup=%u", q.tx_unacked, q.tx_flushed, q.tx_last_sub,
 				q.retransmitted, q.crc_error, q.rx_unreceived, q.duplicate);

@@ -25,6 +25,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "safenet_proto.h"
+
 #define SN_BEACON_INTERVAL_MS 200
 #define SN_BEACON_BURST_MS    2000
 #define SN_BEACON_BURST_INT_MS 30
@@ -55,6 +57,10 @@ void sn_beacon_link(bool up);
  * while touched, in the top bits of the advertised event_kind (safenet_proto.h).
  * Until the first call the flags stay 0: anchors and the dashboard show no worn info. */
 void sn_beacon_set_worn(bool worn);
+
+/* Battery reading (sn_battery.c): from the first call on, every advertisement
+ * also carries it as Battery Service Data (safenet_proto.h, sn_batt_ad_t). */
+void sn_beacon_set_battery(const sn_batt_t *b);
 
 /* Advertising TX power, dBm; the controller picks the nearest level. */
 void sn_beacon_set_tx_power(int8_t dbm);
