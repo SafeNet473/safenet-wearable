@@ -507,6 +507,58 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 		evt->recal ? " (recalibration)" : "");
 }
 
+/* ---- USB only while VBUS is present -------------------------------------- */
+
+#if defined(CONFIG_USB_DEVICE_STACK_NEXT) && !defined(CONFIG_CDC_ACM_SERIAL_ENABLE_AT_BOOT)
+#include <zephyr/usb/usbd.h>
+#include <hal/nrf_power.h>
+
+/* The CDC ACM console's USB device, enabled only while VBUS is present. Enabled
+ * without a cable, USBD kept the HF crystal running: the floor was 1.62 mA
+ * instead of 0.50 mA on VBAT (wearable #1, 2026-11-12). The device context is
+ * created by Zephyr's cdc_acm_serial helper; it is the only one. */
+static struct usbd_context *usb_ctx;
+
+static void usb_msg(struct usbd_context *const ctx, const struct usbd_msg *msg)
+{
+	int err = 0;
+
+	if (msg->type == USBD_MSG_VBUS_READY) {
+		err = usbd_enable(ctx);
+		err = err == -EALREADY ? 0 : err;
+	} else if (msg->type == USBD_MSG_VBUS_REMOVED) {
+		err = usbd_disable(ctx);
+		err = err == -EALREADY ? 0 : err;
+	}
+	if (err) {
+		LOG_ERR("USB %s: %d", msg->type == USBD_MSG_VBUS_READY ? "enable" : "disable", err);
+	}
+}
+
+static void usb_follow_vbus(void)
+{
+	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
+		usb_ctx = ctx;
+	}
+	if (!usb_ctx || usbd_msg_register_cb(usb_ctx, usb_msg)) {
+		LOG_ERR("USB: no device context");
+		return;
+	}
+	/* A cable present at boot: VBUS_READY may have come before the callback. */
+	if (nrf_power_usbregstatus_vbusdet_get(NRF_POWER)) {
+		int err = usbd_enable(usb_ctx);
+
+		if (err && err != -EALREADY) {
+			LOG_ERR("USB enable: %d", err);
+		}
+	}
+}
+#else
+static void usb_follow_vbus(void)
+{
+}
+#endif
+
 static const struct sn_call_io io = {
 	.start = audio_start,
 	.stop = audio_stop,
@@ -522,6 +574,7 @@ int main(void)
 	if (hwinfo_get_reset_cause(&cause) == 0) {
 		hwinfo_clear_reset_cause();
 	}
+	usb_follow_vbus(); /* first: the console needs USB when a cable is in */
 	settings_subsys_init();
 	settings_load();
 	event_log_init(cause);

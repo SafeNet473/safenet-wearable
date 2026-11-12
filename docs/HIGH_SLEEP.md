@@ -174,6 +174,7 @@ unless noted. One change per row, cumulative.
 | Amp SD_MODE low (SWD test only) | 3.70 mA | | MAX98357A on VSYS: 2.2 mA |
 | Audio path only for prompts and live calls | 2.74 mA | 20/s | floor 1.5-1.6 mA |
 | INT1 watermark 104 (0.5 s) + burst FIFO reads | 2.36 mA | 13.5/s | 2 INT1 wake-ups/s, 104 samples each |
+| USB device enabled only while VBUS is present | 1.11 mA | | floor 1.61 -> 0.32 mA: USBD enabled with no cable kept the HF crystal on |
 
 Regulators, switched at run time over SWD (DCDCEN0/DCDCEN), idle: LDO/LDO 2.69
 mA, REG1 DC/DC +0.13 mA, REG0 DC/DC +1.48 mA. Both stay on LDO (board .dts).
@@ -184,4 +185,11 @@ and irq_timeouts all 0; the detector took 2,080 samples and gave 2,000 per
 every batch woke the thread a second time for 0-4 samples (38 wake-ups per
 10 s instead of 20); imu_fifo.c now drops them and counts them (irq_stale).
 Not done yet: test falls with this build (section 6, item 3).
+
+Other floor checks (all over SWD, same setup): the BQ25185 is 4 uA in
+battery-only mode (datasheet IQ_BAT), and powering the AT42QT1011 off
+(SENSE_PWR) saves 0.11-0.14 mA, mostly its measurement bursts, but it is
+the worn sensor and recalibrates on power-up, so it stays on. A power
+cycle with the clip off and no SWD access gave the same floor as with the
+debugger attached, so SWD access does not skew these numbers.
 
