@@ -1,0 +1,6 @@
+if BOARD_SAFENET_WEARABLE
+
+# Console and logs on USB CDC ACM: the PCB has no UART pins.
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+endif # BOARD_SAFENET_WEARABLE

@@ -1,0 +1,5 @@
+board:
+  name: safenet_wearable
+  full_name: SafeNet wearable PCB (u-blox BMD-340)
+  socs:
+  - name: nrf52840
