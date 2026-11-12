@@ -51,3 +51,10 @@ endif()
 if(CONFIG_SN_POWERTEST)
   target_sources(app PRIVATE ${W}/sn_powertest.c)
 endif()
+
+# Experimental single-precision fall detector (bench): every file that includes
+# the detector headers must agree on FallReal, so it is app-wide.
+if(CONFIG_SN_FALL_FLOAT)
+  target_compile_definitions(app PRIVATE FALL_USE_FLOAT)
+endif()
+

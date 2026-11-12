@@ -216,3 +216,19 @@ noise; it needs the fall checks re-validated before it goes in. Barometer
 averaging makes no measurable difference. The fall detector's compute (about
 55 ms per 0.5 s batch, roughly 0.6 mA) is now the largest item.
 
+Fall detector cost, double vs float (2026-11-12, wearable #1, bench builds
+with CONFIG_SN_POWERTEST, which counts DWT cycles per sample through
+acquisition_push_lsm6dsox_sample(); read sn_fall_cycles over SWD):
+
+| Build | Cycles/sample (mean) | CPU | VBAT mean |
+|---|---|---|---|
+| double (default) | 18,262 | 285 us/sample, 59 ms/s | 1.10 mA |
+| float (CONFIG_SN_FALL_FLOAT, = fall_algo's FALL_USE_FLOAT) | 5,445 | 85 us/sample, 18 ms/s | 0.84 mA |
+
+The Cortex-M4F FPU is single precision only, so double is emulated in
+software. fall_algo's own check (tests/check_precision.py; on this host it
+needs -iquote instead of -I, because src/features.h shadows glibc's
+<features.h>) passes on its synthetic streams: 60,000 samples, identical
+trigger/decision indices and labels, score error <= 1.2e-4. It is synthetic
+only: float stays off until it is checked on real recordings.
+

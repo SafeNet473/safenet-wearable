@@ -594,7 +594,7 @@ static void on_sample(void *ctx, const AcquisitionOutput *o, const FallDetector 
 	}
 	if (o->result != FALL_DETECTED) {
 		wf.adl++;
-		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL) && d->event.score >= EV_ADL_MIN_SCORE) {
+		if (IS_ENABLED(CONFIG_SN_EVLOG_ADL) && (double)d->event.score >= EV_ADL_MIN_SCORE) {
 			event_log_add_at((uint32_t)sample_ms, EV_ADL, (float)d->event.score, (float)d->logit_threshold,
 				      f, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, trig_ago_ms);
 		}
@@ -669,10 +669,44 @@ static void report(void)
 	wf.last_report = now;
 }
 
+#if defined(CONFIG_SN_POWERTEST)
+#include <cmsis_core.h>
+/* Bench: CPU cycles per sample through acquisition (resampler, detector and
+ * on_sample), from the DWT counter. Read over SWD (nm zephyr.elf | grep
+ * sn_fall_cycles). Interrupts that land inside a sample inflate mean and max;
+ * min is the clean figure. */
+volatile struct {
+	uint32_t n;
+	uint32_t min;
+	uint32_t max;
+	uint32_t float_build; /* 1 with CONFIG_SN_FALL_FLOAT */
+	uint64_t total;
+} sn_fall_cycles = {.min = UINT32_MAX, .float_build = IS_ENABLED(CONFIG_SN_FALL_FLOAT)};
+
+static void cycles_init(void)
+{
+	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+	DWT->CYCCNT = 0;
+	DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+static void cycles_add(uint32_t c)
+{
+	sn_fall_cycles.n++;
+	sn_fall_cycles.total += c;
+	sn_fall_cycles.min = MIN(sn_fall_cycles.min, c);
+	sn_fall_cycles.max = MAX(sn_fall_cycles.max, c);
+}
+#endif
+
 static void fall_thread(void *a, void *b, void *c)
 {
 	bool stalled = false;
 	unsigned stalled_s = 0;
+
+#if defined(CONFIG_SN_POWERTEST)
+	cycles_init();
+#endif
 
 	while (1) {
 		ImuFifoSample s;
@@ -709,9 +743,15 @@ static void fall_thread(void *a, void *b, void *c)
 		wf.in++;
 
 		input_measurement_ms = s.measurement_time_ms;
+#if defined(CONFIG_SN_POWERTEST)
+		uint32_t c0 = DWT->CYCCNT;
+#endif
 		AcquisitionResult r = acquisition_push_lsm6dsox_sample(
 			&acq, s.xyz[0], s.xyz[1], s.xyz[2],
 			(uint64_t)s.sequence * SENSOR_PERIOD_TICKS);
+#if defined(CONFIG_SN_POWERTEST)
+		cycles_add(DWT->CYCCNT - c0);
+#endif
 
 		if (r.status != TIMING_BUFFERED && r.status != TIMING_EMITTED) {
 			reset_measurement_history();

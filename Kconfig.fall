@@ -106,3 +106,14 @@ config SN_FALL_BARO_LOG_MS
 	  the last second's mean height relative to the first one after boot,
 	  drop the same 2 s drop the LED4 detector uses. For picking
 	  CONFIG_SN_FALL_BARO_MIN_DROP_CM.
+
+config SN_FALL_FLOAT
+	bool "Fall detector in single precision (experimental, bench only)"
+	depends on FPU
+	help
+	  Builds fall_algo with FALL_USE_FLOAT, as its own experimental
+	  CONFIG_APP_FLOAT: FallReal becomes float, which the Cortex-M4F FPU
+	  does in hardware (double is emulated in software). Not validated:
+	  fall_algo says it needs numerical and labelled-data validation
+	  (fall_algo/tests/precision_harness.c) before deployment.
+
