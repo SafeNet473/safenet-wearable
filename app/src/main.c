@@ -232,6 +232,25 @@ static void i2c_scan(void)
 		n ? found : " none");
 }
 
+/* Console 'k': fall sensors' bus 100 <-> 400 kHz, for comparing. It only
+ * rewrites TWIM FREQUENCY; if that lands mid-transfer, that one transfer may
+ * fail and imu_fifo.c retries it. */
+static unsigned int i2c_khz = DT_PROP(DT_BUS(DT_INST(0, st_lsm6dso)), clock_frequency) / 1000;
+
+static void i2c_speed_toggle(void)
+{
+	const struct device *bus = DEVICE_DT_GET(DT_BUS(DT_INST(0, st_lsm6dso)));
+	unsigned int khz = i2c_khz == 400 ? 100 : 400;
+	int err = i2c_configure(bus, I2C_MODE_CONTROLLER |
+				I2C_SPEED_SET(khz == 400 ? I2C_SPEED_FAST : I2C_SPEED_STANDARD));
+
+	if (!err) {
+		i2c_khz = khz;
+	}
+	LOG_WRN("i2c1 now %u kHz (%d)", i2c_khz, err);
+}
+
+
 static void scan_handler(struct k_work *w)
 {
 	i2c_scan();
@@ -506,7 +525,8 @@ int main(void)
 		LOG_INF("fall detection on");
 	}
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
-		"f = test fall, n = not-worn prompt, c = calibrate arm hanging",
+		"f = test fall, n = not-worn prompt, c = calibrate arm hanging, "
+		"k = i2c 100/400 kHz",
 		CONFIG_SN_WEARABLE_ID);
 	{
 		int16_t ref[3];
@@ -574,6 +594,9 @@ int main(void)
 			break;
 		case 'i':
 			i2c_scan();
+			break;
+		case 'k':
+			i2c_speed_toggle();
 			break;
 		case 'm':
 			fall_task_imu_dump();

@@ -27,6 +27,11 @@
 /* PWM1 is controlled by the mic clock generator, not the PWM driver. */
 &pwm1 { status = "disabled"; };
 
+/* Fall sensors' I2C at 400 kHz (3.3 kOhm pull-ups R9/R10; 4800 WHO_AM_I reads
+ * with 0 failures at 400 kHz on board #1, 2026-11-11). fall_sensors.overlay
+ * comes after this file and uses it. Console 'k' switches 100/400 kHz live. */
+#define SN_I2C1_HZ I2C_BITRATE_FAST
+
 /* Fall sensors on i2c1 (P1.09 SDA / P1.08 SCL, from the board), defined in
  * ../wearable/fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
 &i2c1 {
