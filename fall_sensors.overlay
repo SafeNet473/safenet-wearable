@@ -4,8 +4,14 @@
  * fall_algo/nrf5340dk_nrf5340_cpuapp.overlay still puts the LPS33 on its
  * own bus (i2c2, P0.25/P0.26); both sensors are only touched from
  * imu_fifo.c's acquisition thread, so sharing needs no extra locking. */
+/* 100 kHz unless the board overlay (preprocessed with this file, and before
+ * it) defines SN_I2C1_HZ: the PCB runs 400 kHz. */
+#ifndef SN_I2C1_HZ
+#define SN_I2C1_HZ 100000
+#endif
+
 &i2c1 {
-	clock-frequency = <100000>;
+	clock-frequency = <SN_I2C1_HZ>;
 
 	st_lsm6dso@6a {
 		compatible = "st,lsm6dso";

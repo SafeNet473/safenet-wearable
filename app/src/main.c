@@ -36,6 +36,7 @@
 #include "sn_call.h"
 #include "sn_txpower.h"
 #include "sn_touch.h"
+#include "sn_battery.h"
 #include "sn_clips.h"
 #include "fall_task.h"
 #include "fall_task.h"
@@ -230,6 +231,25 @@ static void i2c_scan(void)
 	LOG_WRN("i2c scan: %d device(s):%s (expect 0x5c barometer, 0x6a IMU)", n,
 		n ? found : " none");
 }
+
+/* Console 'k': fall sensors' bus 100 <-> 400 kHz, for comparing. It only
+ * rewrites TWIM FREQUENCY; if that lands mid-transfer, that one transfer may
+ * fail and imu_fifo.c retries it. */
+static unsigned int i2c_khz = DT_PROP(DT_BUS(DT_INST(0, st_lsm6dso)), clock_frequency) / 1000;
+
+static void i2c_speed_toggle(void)
+{
+	const struct device *bus = DEVICE_DT_GET(DT_BUS(DT_INST(0, st_lsm6dso)));
+	unsigned int khz = i2c_khz == 400 ? 100 : 400;
+	int err = i2c_configure(bus, I2C_MODE_CONTROLLER |
+				I2C_SPEED_SET(khz == 400 ? I2C_SPEED_FAST : I2C_SPEED_STANDARD));
+
+	if (!err) {
+		i2c_khz = khz;
+	}
+	LOG_WRN("i2c1 now %u kHz (%d)", i2c_khz, err);
+}
+
 
 static void scan_handler(struct k_work *w)
 {
@@ -474,6 +494,7 @@ int main(void)
 	}
 	sn_clips_init(&io);
 	sn_beacon_start();
+	(void)sn_battery_init(); /* -ENODEV on the breadboard: no battery data */
 	buttons_init();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
@@ -504,7 +525,8 @@ int main(void)
 		LOG_INF("fall detection on");
 	}
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
-		"f = test fall, n = not-worn prompt, c = calibrate arm hanging",
+		"f = test fall, n = not-worn prompt, c = calibrate arm hanging, "
+		"k = i2c 100/400 kHz",
 		CONFIG_SN_WEARABLE_ID);
 	{
 		int16_t ref[3];
@@ -544,6 +566,15 @@ int main(void)
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
 			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
+			{
+				sn_batt_t b;
+				uint16_t mv;
+
+				if (sn_battery_get(&b, &mv)) {
+					LOG_INF("battery: %u mV, %u %%, %s", mv, b.pct,
+						sn_battery_state_str(b.state));
+				}
+			}
 			LOG_INF("cis: tx_unacked=%u flushed=%u last_sub=%u retx=%u crc=%u "
 				"rx_unreceived=%u dup=%u", q.tx_unacked, q.tx_flushed, q.tx_last_sub,
 				q.retransmitted, q.crc_error, q.rx_unreceived, q.duplicate);
@@ -563,6 +594,9 @@ int main(void)
 			break;
 		case 'i':
 			i2c_scan();
+			break;
+		case 'k':
+			i2c_speed_toggle();
 			break;
 		case 'm':
 			fall_task_imu_dump();
