@@ -128,6 +128,30 @@ BUILD_ASSERT(VCC_ON_PRIORITY > CONFIG_GPIO_INIT_PRIORITY &&
 SYS_INIT(vcc_on, POST_KERNEL, VCC_ON_PRIORITY);
 #endif
 
+#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), sense_pwr_gpios)
+#include <zephyr/init.h>
+#include <zephyr/drivers/gpio.h>
+
+/* SafeNet PCB: VCC (IMU, barometer, mic) is always on, but the touch IC runs
+ * from SENSE_PWR, and the MAX98357A stays in shutdown until SD_MODE is driven
+ * high (left channel). Both on from boot, before the touch sensor starts. The
+ * amp idles at a few mA with no I2S clocks; gating it with audio is for later. */
+static int board_outputs_on(void)
+{
+	const struct gpio_dt_spec sense = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), sense_pwr_gpios);
+	int err = gpio_pin_configure_dt(&sense, GPIO_OUTPUT_ACTIVE);
+
+#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), amp_sd_gpios)
+	const struct gpio_dt_spec amp = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), amp_sd_gpios);
+
+	err = err ? err : gpio_pin_configure_dt(&amp, GPIO_OUTPUT_ACTIVE);
+#endif
+	return err;
+}
+/* After the GPIO driver (CONFIG_GPIO_INIT_PRIORITY). */
+SYS_INIT(board_outputs_on, POST_KERNEL, 45);
+#endif
+
 /* ---- Fall detection ---------------------------------------------------- */
 
 static void on_fall(float score, float threshold)
@@ -203,7 +227,7 @@ static void i2c_scan(void)
 			len += snprintk(found + len, sizeof(found) - len, " 0x%02x", a);
 		}
 	}
-	LOG_WRN("i2c scan: %d device(s):%s (expect 0x5c LPS33, 0x6a LSM6DSO)", n,
+	LOG_WRN("i2c scan: %d device(s):%s (expect 0x5c barometer, 0x6a IMU)", n,
 		n ? found : " none");
 }
 

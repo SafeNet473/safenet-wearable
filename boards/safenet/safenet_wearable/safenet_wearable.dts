@@ -1,0 +1,116 @@
+/*
+ * SafeNet wearable PCB: u-blox BMD-340 (nRF52840) in high-voltage mode.
+ * VDDH = VSYS from the BQ25185 charger; REG0 makes VCC (UICR.REGOUT0 = 2.7 V,
+ * set per board, never erased). VCC feeds the IMU, barometer, mic, LEDs and
+ * I2C pull-ups all the time; the touch IC is powered from SENSE_PWR.
+ *
+ * Pins (from the KiCad PCB, checked on board #1 on 2026-11-11):
+ *   I2C1 SDA P1.09 / SCL P1.08   IMU INT1 P0.27, INT2 P0.26   baro INT P0.25
+ *   I2S BCLK P0.20, WS P0.22, mic SD P0.24, amp DIN P1.00, amp SD_MODE P0.17
+ *   touch OUT P1.13, SENSE_PWR P0.00 (through R17)
+ *   BUTTON1 P1.14 (header B1), BUTTON2 P1.15 (B2): to GND, no external pull-ups
+ *   LED red P0.14, green P0.15: active low, anodes on VCC
+ *   charger: /CE P1.10 (R13 pull-down), STAT1 P0.11, STAT2 P0.12
+ *   battery sense AIN0 (P0.02): VBAT / 3 (R3 2M / R4 1M)
+ *   reset P0.18 (JP1 pin 6)
+ */
+
+/dts-v1/;
+#include <nordic/nrf52840_qiaa.dtsi>
+#include <nordic/nrf52840_partition.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/regulator/nrf5x.h>
+#include "safenet_wearable-pinctrl.dtsi"
+
+/ {
+	model = "SafeNet wearable PCB (u-blox BMD-340)";
+	compatible = "u-blox,bmd-340";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		led0: led_0 {
+			gpios = <&gpio0 14 GPIO_ACTIVE_LOW>;
+			label = "Red LED";
+		};
+		led1: led_1 {
+			gpios = <&gpio0 15 GPIO_ACTIVE_LOW>;
+			label = "Green LED";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+		button0: button_0 {
+			gpios = <&gpio1 14 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "BUTTON1 (header B1)";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+		button1: button_1 {
+			gpios = <&gpio1 15 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "BUTTON2 (header B2)";
+			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	zephyr,user {
+		/* MAX98357A SD_MODE, driven directly: high = on (left channel), low = shutdown */
+		amp-sd-gpios = <&gpio0 17 GPIO_ACTIVE_HIGH>;
+		/* AT42QT1011 supply (VCC_SENSE) through R17 */
+		sense-pwr-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+		/* BQ25185 STAT1 / STAT2, open drain with 20 kOhm pull-ups to VCC */
+		chg-stat-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>, <&gpio0 12 GPIO_ACTIVE_HIGH>;
+	};
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		sw0 = &button0;
+		sw1 = &button1;
+		watchdog0 = &wdt0;
+	};
+};
+
+/* Both regulator stages on LDO until the module's DC/DC inductors are confirmed. */
+&reg1 {
+	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
+};
+
+&uicr {
+	gpio-as-nreset;
+};
+
+&adc {
+	status = "okay";
+};
+
+&gpiote {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&i2c1 {
+	compatible = "nordic,nrf-twim";
+	status = "okay";
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-1 = <&i2c1_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+zephyr_udc0: &usbd {
+	status = "okay";
+};
+
+#include <../boards/common/usb/cdc_acm_serial.dtsi>

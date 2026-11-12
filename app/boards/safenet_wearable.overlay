@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* SafeNet wearable PCB (boards/safenet/safenet_wearable): what this app uses. */
+#include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
+
+/* Same I2S pins as the breadboard; audio.c generates BCLK/WS (PWM1) and the
+ * I2S runs as a target. The ICS-43434 mic isn't fitted on the first boards,
+ * and neither is its pull-down: pull SDIN down here so the call uplink is
+ * silence instead of a floating pin's noise. */
+&pinctrl {
+ audio_i2s: audio_i2s {
+  group1 {
+   psels = <NRF_PSEL(I2S_SCK_S, 0, 20)>,
+           <NRF_PSEL(I2S_LRCK_S, 0, 22)>,
+           <NRF_PSEL(I2S_SDOUT, 1, 0)>;
+  };
+  group2 {
+   psels = <NRF_PSEL(I2S_SDIN, 0, 24)>;
+   bias-pull-down;
+  };
+ };
+};
+&i2s0 {
+ status = "okay";
+ pinctrl-0 = <&audio_i2s>;
+ pinctrl-names = "default";
+};
+/* PWM1 is controlled by the mic clock generator, not the PWM driver. */
+&pwm1 { status = "disabled"; };
+
+/* Fall sensors on i2c1 (P1.09 SDA / P1.08 SCL, from the board), defined in
+ * ../wearable/fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
+&i2c1 {
+	st_lsm6dso@6a {
+		irq-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/ {
+	/* AT42QT1011 OUT on P1.13, high while touched. Powered from SENSE_PWR
+	 * (main.c turns it on). With no pad fitted it reads "not touched". */
+	touch {
+		compatible = "gpio-keys";
+		touch0: touch_0 {
+			gpios = <&gpio1 13 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+			label = "AT42QT1011 OUT";
+		};
+	};
+
+	/* Red (SOS) = BUTTON1 (header B1, P1.14), green (cancel) = BUTTON2 (B2,
+	 * P1.15). Provisional: which physical button is which colour isn't
+	 * decided yet; swap the two aliases to change it. */
+	aliases {
+		touch0 = &touch0;
+		sn-red = &button0;
+		sn-green = &button1;
+	};
+};

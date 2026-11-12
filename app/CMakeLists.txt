@@ -9,6 +9,9 @@ set(FALL_ALGO ${CMAKE_CURRENT_SOURCE_DIR}/../fall_algo)
 list(APPEND EXTRA_DTC_OVERLAY_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../wearable/fall_sensors.overlay)
 list(APPEND DTS_ROOT ${FALL_ALGO}) # st,lps33 binding
 
+# The SafeNet wearable PCB's board definition (boards/safenet/safenet_wearable).
+list(APPEND BOARD_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(safenet_wearable_voice)
 

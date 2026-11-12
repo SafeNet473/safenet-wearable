@@ -1,5 +1,8 @@
-/* LPS33 sampling and height windows; see sn_baro.h. Register setup follows
- * fall_algo/src/barometer.c, except the on-chip low-pass filter is on. */
+/* Barometer sampling and height windows; see sn_baro.h. Two chips, told apart
+ * by WHO_AM_I: the breadboard's LPS33 (setup as fall_algo/src/barometer.c,
+ * except the on-chip low-pass filter is on) and the PCB's LPS28DFW. Both read
+ * the same way: STATUS 0x27 P_DA, pressure 0x28-0x2a at 4096 LSB/hPa (the
+ * LPS28DFW in its 1260 hPa mode), temperature 0x2b-0x2c at 100 LSB/C. */
 #include <errno.h>
 #include <math.h>
 #include <zephyr/drivers/i2c.h>
@@ -26,6 +29,20 @@ LOG_MODULE_REGISTER(baro, LOG_LEVEL_INF);
 #define LPS33_CTRL1_MASK   0x7e /* ODR, EN_LPFP, LPFP_CFG, BDU */
 #define LPS33_P_DA         0x01 /* STATUS: new pressure sample */
 #define LPS33_LPFP_RES     0x33 /* reading it resets the low-pass filter */
+
+/* LPS28DFW (same WHO_AM_I/CTRL/STATUS/OUT addresses, different bits) */
+#define LPS28_EXPECTED_ID  0xb4
+#define LPS28_CTRL_REG3    0x12
+#define LPS28_IF_ADD_INC   0x01 /* CTRL_REG3, on by default */
+#define LPS28_ODR_25HZ     0x20 /* CTRL_REG1 ODR[6:3] = 0100 */
+#define LPS28_AVG_32       0x03 /* CTRL_REG1 AVG[2:0] = 011 */
+#define LPS28_LFPF_ODR9    0x20 /* CTRL_REG2: low-pass bandwidth ODR/9, as on the LPS33 */
+#define LPS28_EN_LPFP      0x10 /* CTRL_REG2 */
+#define LPS28_BDU          0x08 /* CTRL_REG2; FS_MODE (0x40) stays 0: 1260 hPa, 4096 LSB/hPa */
+#define LPS28_CTRL1        (LPS28_ODR_25HZ | LPS28_AVG_32)
+#define LPS28_CTRL2        (LPS28_LFPF_ODR9 | LPS28_EN_LPFP | LPS28_BDU)
+
+static const char *chip = "barometer";
 
 #define SEA_LEVEL_HPA 1013.25f
 /* Longest hole a window may have. Each detector event saves the event log to
@@ -70,35 +87,65 @@ int barometer_init(void)
 	}
 	err = i2c_reg_read_byte_dt(&bus, LPS33_WHO_AM_I, &id);
 	if (err) {
-		LOG_WRN("LPS33 not answering at 0x%02x (%d): barometer off", bus.addr, err);
+		LOG_WRN("barometer not answering at 0x%02x (%d): barometer off", bus.addr, err);
 		return err;
 	}
-	if (id != LPS33_EXPECTED_ID) {
-		LOG_WRN("WHO_AM_I 0x%02x, expected 0x%02x: barometer off", id, LPS33_EXPECTED_ID);
+	if (id == LPS33_EXPECTED_ID) {
+		chip = "LPS33";
+		err = i2c_reg_update_byte_dt(&bus, LPS33_CTRL_REG2, LPS33_IF_ADD_INC,
+					     LPS33_IF_ADD_INC);
+		if (!err) {
+			err = i2c_reg_update_byte_dt(&bus, LPS33_CTRL_REG1, LPS33_CTRL1_MASK,
+						     LPS33_ODR_25HZ | LPS33_EN_LPFP | LPS33_BDU);
+		}
+		if (!err) {
+			err = i2c_reg_read_byte_dt(&bus, LPS33_CTRL_REG1, &ctrl);
+		}
+		if (!err &&
+		    (ctrl & LPS33_CTRL1_MASK) != (LPS33_ODR_25HZ | LPS33_EN_LPFP | LPS33_BDU)) {
+			err = -EIO;
+		}
+		if (!err) {
+			err = i2c_reg_read_byte_dt(&bus, LPS33_LPFP_RES, &ctrl);
+		}
+	} else if (id == LPS28_EXPECTED_ID) {
+		uint8_t ctrl2;
+
+		chip = "LPS28DFW";
+		/* Power down (ODR 0) before changing the filter, then start 25 Hz. */
+		err = i2c_reg_write_byte_dt(&bus, LPS33_CTRL_REG1, 0);
+		if (!err) {
+			err = i2c_reg_update_byte_dt(&bus, LPS28_CTRL_REG3, LPS28_IF_ADD_INC,
+						     LPS28_IF_ADD_INC);
+		}
+		if (!err) {
+			err = i2c_reg_write_byte_dt(&bus, LPS33_CTRL_REG2, LPS28_CTRL2);
+		}
+		if (!err) {
+			err = i2c_reg_write_byte_dt(&bus, LPS33_CTRL_REG1, LPS28_CTRL1);
+		}
+		if (!err) {
+			err = i2c_reg_read_byte_dt(&bus, LPS33_CTRL_REG1, &ctrl);
+		}
+		if (!err) {
+			err = i2c_reg_read_byte_dt(&bus, LPS33_CTRL_REG2, &ctrl2);
+		}
+		if (!err && (ctrl != LPS28_CTRL1 || (ctrl2 & 0x7f) != LPS28_CTRL2)) {
+			err = -EIO;
+		}
+	} else {
+		LOG_WRN("WHO_AM_I 0x%02x, expected 0x%02x (LPS33) or 0x%02x (LPS28DFW): "
+			"barometer off", id, LPS33_EXPECTED_ID, LPS28_EXPECTED_ID);
 		return -ENODEV;
 	}
-	err = i2c_reg_update_byte_dt(&bus, LPS33_CTRL_REG2, LPS33_IF_ADD_INC, LPS33_IF_ADD_INC);
-	if (!err) {
-		err = i2c_reg_update_byte_dt(&bus, LPS33_CTRL_REG1, LPS33_CTRL1_MASK,
-					     LPS33_ODR_25HZ | LPS33_EN_LPFP | LPS33_BDU);
-	}
-	if (!err) {
-		err = i2c_reg_read_byte_dt(&bus, LPS33_CTRL_REG1, &ctrl);
-	}
-	if (!err && (ctrl & LPS33_CTRL1_MASK) != (LPS33_ODR_25HZ | LPS33_EN_LPFP | LPS33_BDU)) {
-		err = -EIO;
-	}
-	if (!err) {
-		err = i2c_reg_read_byte_dt(&bus, LPS33_LPFP_RES, &ctrl);
-	}
 	if (err) {
-		LOG_ERR("LPS33 setup failed: %d", err);
+		LOG_ERR("%s setup failed: %d", chip, err);
 		return err;
 	}
 	settled_ms = k_uptime_get() + SETTLE_MS;
 	last_sample_ms = k_uptime_get();
 	ready = true;
-	LOG_INF("LPS33 at 0x%02x: 25 Hz, low-pass ODR/9", bus.addr);
+	LOG_INF("%s at 0x%02x: 25 Hz, low-pass ODR/9", chip, bus.addr);
 	return 0;
 }
 
