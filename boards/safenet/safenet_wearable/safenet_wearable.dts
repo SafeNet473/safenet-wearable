@@ -87,7 +87,13 @@
 	};
 };
 
-/* Both regulator stages on LDO until the module's DC/DC inductors are confirmed. */
+/* Both regulator stages on LDO, by measurement. The BMD-340 has DC/DC parts
+ * for REG0 and REG1 inside (UBX-19033353 section 3.3; these boards are AAD0,
+ * nRF52840 rev 2, so REG0 DC/DC is allowed), but on VBAT 4.2 V on 2026-11-12,
+ * switching each over at run time on wearable #1:
+ *   idle (audio off): LDO/LDO 2.69 mA; REG1 DC/DC +0.13 mA; REG0 DC/DC +1.48 mA
+ *   audio running:    LDO/LDO 5.89 mA; REG1 DC/DC -0.47 mA; REG0 DC/DC +0.99 mA
+ * The wearable is idle nearly all the time, so DC/DC costs current here. */
 &reg1 {
 	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
 };

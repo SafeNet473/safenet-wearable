@@ -35,6 +35,16 @@ static atomic_t mic_overruns, mic_underruns, speaker_overruns, speaker_underruns
 static atomic_t speaker_generation;
 static bool initialized;
 
+/* Suspend/resume (duplex_audio_suspend/resume): the audio thread itself stops
+ * and restarts the I2S and its clocks, between two blocks, so it never races
+ * its own i2s_read(). want_on is what the caller asked for; the thread
+ * acknowledges each change on ack. */
+static atomic_t want_on = ATOMIC_INIT(1);
+static K_SEM_DEFINE(run_sem, 0, 1);
+static K_SEM_DEFINE(ack_sem, 0, 1);
+static struct onoff_client clock_client;
+static atomic_t suspends;
+
 /* The I2S clock and the BLE clock differ by some tens of ppm, so a queue between
  * them slowly fills or drains. Average its depth and, when it leaves the deadband,
  * repeat or skip one sample. At most one per 25 blocks (200 ms), about 300 ppm.
@@ -102,6 +112,55 @@ static void clock_start(void)
 	NRF_PWM1->SHORTS = PWM_SHORTS_LOOPSDONE_SEQSTART0_Msk;
 	NRF_PWM1->ENABLE = 1;
 	NRF_PWM1->TASKS_SEQSTART[0] = 1;
+}
+
+/* Stop BCLK/WS and hold both pins low, so the amp and mic see no clock. */
+static void clock_stop(void)
+{
+	NRF_PWM1->SHORTS = 0;
+	NRF_PWM1->EVENTS_STOPPED = 0;
+	NRF_PWM1->TASKS_STOP = 1;
+	for (int i = 0; i < 1000 && !NRF_PWM1->EVENTS_STOPPED; i++) {
+		k_busy_wait(1);
+	}
+	NRF_PWM1->ENABLE = 0;
+	nrf_gpio_pin_clear(BCLK_PIN);
+	nrf_gpio_pin_clear(WS_PIN);
+}
+
+/* HF clock (HFXO) through the onoff manager, shared with Bluetooth and USB. */
+static int hf_clock_request(void)
+{
+	struct onoff_manager *mgr = z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
+	int result;
+	int err;
+
+	if (mgr == NULL) {
+		return -ENODEV;
+	}
+	sys_notify_init_spinwait(&clock_client.notify);
+	err = onoff_request(mgr, &clock_client);
+	if (err < 0) {
+		return err;
+	}
+	int64_t deadline = k_uptime_get() + 500;
+
+	while (sys_notify_fetch_result(&clock_client.notify, &result) == -EAGAIN) {
+		if (k_uptime_get() >= deadline) {
+			onoff_cancel_or_release(mgr, &clock_client);
+			return -ETIMEDOUT;
+		}
+		k_sleep(K_MSEC(1));
+	}
+	if (result < 0) {
+		onoff_cancel_or_release(mgr, &clock_client);
+	}
+	return result < 0 ? result : 0;
+}
+
+static void hf_clock_release(void)
+{
+	(void)onoff_release(z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF));
 }
 
 
@@ -210,7 +269,46 @@ static void audio_thread(void *a, void *b, void *c)
 	while (true) {
 		void *rx, *tx;
 		size_t bytes;
-		int err = i2s_read(i2s, &rx, &bytes);
+		int err;
+
+		if (!atomic_get(&want_on)) {
+			/* Stop: I2S first (it is a target, so it just stops seeing
+			 * clocks), then the clocks, then the HF clock request. */
+			i2s_trigger(i2s, I2S_DIR_BOTH, I2S_TRIGGER_DROP);
+			clock_stop();
+			hf_clock_release();
+			atomic_inc(&suspends);
+			k_sem_give(&ack_sem);
+			while (!atomic_get(&want_on)) {
+				k_sem_take(&run_sem, K_FOREVER);
+			}
+			/* Resume: as at init. Stale frames go: a new prompt or
+			 * call starts clean. */
+			used = 0;
+			warmup = 32;
+			mic_trim = (struct depth_trim){0};
+			capture = (struct pcm_resampler){0};
+			playback = (struct playback){.cursor = 160};
+			k_msgq_purge(&mic_frames);
+			k_msgq_purge(&speaker_frames);
+			atomic_inc(&speaker_generation);
+			err = hf_clock_request();
+			if (!err) {
+				err = start_audio();
+			}
+			if (err) {
+				LOG_ERR("audio resume failed: %d", err);
+				i2s_trigger(i2s, I2S_DIR_BOTH, I2S_TRIGGER_DROP);
+				hf_clock_release();
+				atomic_set(&want_on, 0); /* stay off; the next resume tries again */
+				k_sem_give(&ack_sem);
+				continue;
+			}
+			clock_start();
+			k_sem_give(&ack_sem);
+			continue;
+		}
+		err = i2s_read(i2s, &rx, &bytes);
 
 		if (err) {
 			goto restart;
@@ -286,7 +384,7 @@ restart:
 		do {
 			i2s_trigger(i2s, I2S_DIR_BOTH, I2S_TRIGGER_DROP);
 			k_sleep(K_MSEC(20));
-			err = start_audio();
+			err = atomic_get(&want_on) ? start_audio() : 0; /* suspending: stop at the top */
 		} while (err);
 	}
 }
@@ -300,39 +398,19 @@ int i2s_mic_init(void)
 		.frame_clk_freq = 15625, .mem_slab = &rx_slab,
 		.block_size = BLOCK_BYTES, .timeout = 1000,
 	};
-	struct onoff_manager *clock_mgr =
-		z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
-	static struct onoff_client clock_client;
-	int clock_result;
 	int err;
 
-	if (!device_is_ready(i2s) || clock_mgr == NULL) {
-		LOG_ERR("Microphone I2S device or HF clock manager unavailable");
+	if (!device_is_ready(i2s)) {
+		LOG_ERR("Microphone I2S device unavailable");
 		return -ENODEV;
 	}
 	/* Share the HF clock with USB/I2S users. The direct clock API returns
 	 * -EPERM when the onoff manager already owns the clock.
 	 */
-	sys_notify_init_spinwait(&clock_client.notify);
-	err = onoff_request(clock_mgr, &clock_client);
-	if (err < 0) {
-		LOG_ERR("Microphone HF clock request failed: %d", err);
+	err = hf_clock_request();
+	if (err) {
+		LOG_ERR("Microphone HF clock: %d", err);
 		return err;
-	}
-	int64_t deadline = k_uptime_get() + 500;
-
-	while (sys_notify_fetch_result(&clock_client.notify, &clock_result) == -EAGAIN) {
-		if (k_uptime_get() >= deadline) {
-			onoff_cancel_or_release(clock_mgr, &clock_client);
-			LOG_ERR("Microphone HF clock startup timed out");
-			return -ETIMEDOUT;
-		}
-		k_sleep(K_MSEC(1));
-	}
-	if (clock_result < 0) {
-		onoff_cancel_or_release(clock_mgr, &clock_client);
-		LOG_ERR("Microphone HF clock startup failed: %d", clock_result);
-		return clock_result;
 	}
 	LOG_INF("Microphone HF clock ready");
 
@@ -361,8 +439,44 @@ int i2s_mic_init(void)
 	return 0;
 fail:
 	LOG_ERR("Duplex I2S init failed: %d", err);
-	onoff_release(clock_mgr);
+	hf_clock_release();
 	return err;
+}
+
+int duplex_audio_resume(void)
+{
+	if (!initialized) {
+		atomic_set(&want_on, 1);
+		return i2s_mic_init();
+	}
+	if (atomic_get(&want_on)) {
+		return 0;
+	}
+	k_sem_reset(&ack_sem);
+	atomic_set(&want_on, 1);
+	k_sem_give(&run_sem);
+	if (k_sem_take(&ack_sem, K_MSEC(1000))) {
+		return -ETIMEDOUT;
+	}
+	return atomic_get(&want_on) ? 0 : -EIO;
+}
+
+void duplex_audio_suspend(void)
+{
+	if (!initialized || !atomic_get(&want_on)) {
+		return;
+	}
+	k_sem_reset(&ack_sem);
+	atomic_set(&want_on, 0);
+	/* The thread notices within one 8 ms block (i2s_read times out at 1 s). */
+	if (k_sem_take(&ack_sem, K_MSEC(1500))) {
+		LOG_WRN("audio suspend: no acknowledgement");
+	}
+}
+
+unsigned int duplex_audio_suspends(void)
+{
+	return (unsigned int)atomic_get(&suspends);
 }
 
 void i2s_mic_frame(int16_t pcm[160])

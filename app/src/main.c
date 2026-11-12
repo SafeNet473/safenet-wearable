@@ -23,6 +23,7 @@
  * Audio: INMP441 mic and MAX98357A amp as in LE_Audio's HARDWARE.md. */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/bluetooth/bluetooth.h>
@@ -46,14 +47,55 @@
 
 LOG_MODULE_REGISTER(wearable, LOG_LEVEL_INF);
 
+/* The audio path (I2S, its clocks, the HF clock and the amp) is on only while
+ * someone uses it: a prompt (sn_clips) or a live call (sn_call). Counted, so a
+ * prompt during a call doesn't cut the call. Off, the board saves about 2.2 mA
+ * for the amp alone (2026-11-12, VBAT 4.2 V). */
+#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), amp_sd_gpios)
+static const struct gpio_dt_spec amp_sd = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), amp_sd_gpios);
+#endif
+static K_MUTEX_DEFINE(audio_lock);
+static unsigned int audio_users;
+
+static void amp_set(bool on)
+{
+#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), amp_sd_gpios)
+	(void)gpio_pin_set_dt(&amp_sd, on);
+#else
+	ARG_UNUSED(on);
+#endif
+}
+
 static int audio_start(uint32_t rate)
 {
+	int err = 0;
+
 	ARG_UNUSED(rate);
-	return i2s_mic_init();
+	k_mutex_lock(&audio_lock, K_FOREVER);
+	if (audio_users == 0) {
+		err = duplex_audio_resume();
+		if (!err) {
+			amp_set(true); /* after the clocks: the MAX98357A wants BCLK first */
+		}
+	}
+	if (!err) {
+		audio_users++;
+	}
+	k_mutex_unlock(&audio_lock);
+	if (err) {
+		LOG_ERR("audio start: %d", err);
+	}
+	return err;
 }
 
 static void audio_stop(void)
 {
+	k_mutex_lock(&audio_lock, K_FOREVER);
+	if (audio_users > 0 && --audio_users == 0) {
+		amp_set(false); /* before the clocks stop */
+		duplex_audio_suspend();
+	}
+	k_mutex_unlock(&audio_lock);
 }
 
 /* Q15 gain for CONFIG_SN_SPEAKER_ATTEN_DB, from 10^(-dB/20) in 1 dB steps. */
@@ -145,7 +187,8 @@ static int board_outputs_on(void)
 #if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), amp_sd_gpios)
 	const struct gpio_dt_spec amp = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), amp_sd_gpios);
 
-	err = err ? err : gpio_pin_configure_dt(&amp, GPIO_OUTPUT_ACTIVE);
+	/* Off until audio_start(): it draws about 2.2 mA while enabled. */
+	err = err ? err : gpio_pin_configure_dt(&amp, GPIO_OUTPUT_INACTIVE);
 #endif
 	return err;
 }
@@ -566,6 +609,8 @@ int main(void)
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
 			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
+			LOG_INF("audio: %s (users %u, suspended %u times)",
+				audio_users ? "on" : "off", audio_users, duplex_audio_suspends());
 			{
 				sn_batt_t b;
 				uint16_t mv;

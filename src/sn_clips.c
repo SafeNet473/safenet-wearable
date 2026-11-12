@@ -1,8 +1,9 @@
 /* Recorded messages: see sn_clips.h. One thread decodes the playing clip's LC3
  * frames and hands them to io->play() at the speaker's pace: CLIP_LEAD frames
  * ahead (the speaker starts at CONFIG_DUPLEX_SPEAKER_PREFILL), then one per
- * 10 ms. The I2S stream runs all the time (sn_call starts it), and the call's
- * decoder only plays once a call is live, so clips own the speaker otherwise. */
+ * 10 ms. Each clip powers the audio path for itself (io->start/stop, counted
+ * in the app); the call's decoder only plays once a call is live, so clips own
+ * the speaker otherwise. */
 #include <errno.h>
 #include <lc3.h>
 #include <zephyr/kernel.h>
@@ -45,6 +46,15 @@ static void clip_thread(void *a, void *b, void *c)
 		int64_t next = k_uptime_get();
 
 		atomic_set(&playing, 1);
+		/* Power the speaker path for this clip only (io->start is counted). */
+		int err = io->start(RATE_HZ);
+
+		if (err) {
+			LOG_ERR("clip %d: no audio (%d)", id, err);
+			atomic_set(&playing, 0);
+			continue;
+		}
+		next = k_uptime_get();
 		LOG_INF("clip %d: %u ms", id, d->n_frames * 10U);
 		for (uint16_t i = 0; i < d->n_frames && atomic_get(&stop_gen) == gen; i++) {
 			lc3_decode(dec, d->frames + (size_t)i * d->octets, d->octets,
@@ -55,6 +65,12 @@ static void clip_thread(void *a, void *b, void *c)
 				k_sleep(K_TIMEOUT_ABS_MS(next));
 			}
 		}
+		/* Let the queued lead frames and the speaker prefill play out before
+		 * the path powers down; a stop cuts it short anyway. */
+		if (atomic_get(&stop_gen) == gen) {
+			k_msleep((CLIP_LEAD + CONFIG_DUPLEX_SPEAKER_PREFILL + 4) * FRAME_US / 1000);
+		}
+		io->stop();
 		atomic_set(&playing, 0);
 	}
 }

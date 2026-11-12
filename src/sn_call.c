@@ -46,6 +46,28 @@ static struct bt_iso_chan iso_chan;
 static struct bt_conn *volatile conn_ref;
 static volatile bool cis_up;
 static atomic_t live;
+static bool audio_held; /* io->start() taken while live; audio_work only */
+
+/* The audio path follows `live`, applied on the system work queue: starting or
+ * stopping it blocks for a few ms (HF clock, I2S), and sn_call_reset() can be
+ * called from the Bluetooth thread. */
+static void audio_handler(struct k_work *w)
+{
+	bool want = atomic_get(&live);
+
+	if (want && !audio_held) {
+		int err = io->start(RATE_HZ);
+
+		audio_held = (err == 0);
+		if (err) {
+			LOG_ERR("live without audio: %d", err);
+		}
+	} else if (!want && audio_held) {
+		io->stop();
+		audio_held = false;
+	}
+}
+static K_WORK_DEFINE(audio_work, audio_handler);
 static volatile enum sn_call_state state;
 static uint16_t tx_seq, probe_counter;
 static volatile uint16_t rx_ok, rx_missing;
@@ -308,16 +330,15 @@ int sn_call_init(const struct sn_call_io *call_io, sn_call_state_cb_t cb)
 		LOG_ERR("voice crypto: %d", err);
 		return err; /* never fall back to calls in the clear */
 	}
-	err = io->start(RATE_HZ);
-	if (err) {
-		return err;
-	}
+	/* No audio yet: probe frames need neither mic nor speaker. The path is
+	 * started when the call goes live and stopped on reset. */
 	return bt_iso_server_register(&iso_server);
 }
 
 void sn_call_go_live(void)
 {
 	if (atomic_set(&live, 1) == 0) {
+		k_work_submit(&audio_work);
 		LOG_WRN("going live: mic on");
 		if (cis_up) {
 			set_state(SN_CALL_LIVE);
@@ -328,6 +349,7 @@ void sn_call_go_live(void)
 void sn_call_reset(void)
 {
 	atomic_set(&live, 0);
+	k_work_submit(&audio_work);
 	if (conn_ref) {
 		(void)bt_conn_disconnect(conn_ref, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	}
