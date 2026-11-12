@@ -163,8 +163,8 @@ Commit everything on `high_sleep` in anchors_test. Do not commit inside
 
 ## 7. Results on the PCB wearable (2026-11-12)
 
-Wearable #1 (safenet_wearable, ID 91) on its battery, VBAT about 4.2 V, USB
-unplugged, Keysight DM34461A in series with VBAT on the 100 mA range (see
+Wearable #1 (safenet_wearable, ID 91) powered from a 4.2 V bench supply on
+VBAT (J2), not a cell; USB unplugged, Keysight DM34461A in series with VBAT on the 100 mA range (see
 LE_Audio/DMM.md), SOICbite clip still attached. Means of 70 s at NPLC 10
 unless noted. One change per row, cumulative.
 
@@ -192,4 +192,12 @@ battery-only mode (datasheet IQ_BAT), and powering the AT42QT1011 off
 the worn sensor and recalibrates on power-up, so it stays on. A power
 cycle with the clip off and no SWD access gave the same floor as with the
 debugger attached, so SWD access does not skew these numbers.
+
+USB: the console enumerates when a cable is plugged in while the board runs
+(no reboot), and USBD switches off with the HF crystal when it is pulled
+(checked 2026-11-12). Bench note: /CE is pulled low by R13, so the BQ25185
+charges into VBAT whenever USB is present. With a bench supply on VBAT, drive
+P1.10 (/CE) high first (over SWD: P1 OUTSET 0x50000808 = 0x400, PIN_CNF[10]
+0x50000A28 = 3), or take the supply off. On wearable #1 the missing TS
+resistor also blocks charging (TS fault), but don't rely on it.
 
