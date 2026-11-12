@@ -93,7 +93,10 @@
  * switching each over at run time on wearable #1:
  *   idle (audio off): LDO/LDO 2.69 mA; REG1 DC/DC +0.13 mA; REG0 DC/DC +1.48 mA
  *   audio running:    LDO/LDO 5.89 mA; REG1 DC/DC -0.47 mA; REG0 DC/DC +0.99 mA
- * The wearable is idle nearly all the time, so DC/DC costs current here. */
+ * REG0 feeds only the nRF and VCC (IMU, barometer, mic, touch, pull-ups); the
+ * MAX98357A is on VSYS, outside both regulators, so the "audio running" row
+ * differs from idle only by the nRF's own I2S/PWM/CPU load. The wearable is
+ * idle nearly all the time, so DC/DC costs current here. */
 &reg1 {
 	regulator-initial-mode = <NRF5X_REG_MODE_LDO>;
 };

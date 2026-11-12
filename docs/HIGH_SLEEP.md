@@ -160,3 +160,28 @@ depend on it.
 
 Commit everything on `high_sleep` in anchors_test. Do not commit inside
 `fall_algo/` or push to Nordic_Algo from this work.
+
+## 7. Results on the PCB wearable (2026-11-12)
+
+Wearable #1 (safenet_wearable, ID 91) on its battery, VBAT about 4.2 V, USB
+unplugged, Keysight DM34461A in series with VBAT on the 100 mA range (see
+LE_Audio/DMM.md), SOICbite clip still attached. Means of 70 s at NPLC 10
+unless noted. One change per row, cumulative.
+
+| Build | VBAT mean | Wake-up spikes | Notes |
+|---|---|---|---|
+| pcb-integration as merged (INT1 26, LPS28DFW FIFO, I2C 400 kHz) | 5.89 mA | 65/s, mostly 8 ms apart | audio path always on |
+| Amp SD_MODE low (SWD test only) | 3.70 mA | | MAX98357A on VSYS: 2.2 mA |
+| Audio path only for prompts and live calls | 2.74 mA | 20/s | floor 1.5-1.6 mA |
+| INT1 watermark 104 (0.5 s) + burst FIFO reads | 2.36 mA | 13.5/s | 2 INT1 wake-ups/s, 104 samples each |
+
+Regulators, switched at run time over SWD (DCDCEN0/DCDCEN), idle: LDO/LDO 2.69
+mA, REG1 DC/DC +0.13 mA, REG0 DC/DC +1.48 mA. Both stay on LDO (board .dts).
+
+Checked with the 104 watermark: bad_tags, bus_errors, overruns, queue_drops
+and irq_timeouts all 0; the detector took 2,080 samples and gave 2,000 per
+10 s with 0 resets. Without dropping INT1 events that arrive during a drain,
+every batch woke the thread a second time for 0-4 samples (38 wake-ups per
+10 s instead of 20); imu_fifo.c now drops them and counts them (irq_stale).
+Not done yet: test falls with this build (section 6, item 3).
+

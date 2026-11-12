@@ -3,7 +3,8 @@
  * of it (wearable/CMakeLists.txt). Only change: with irq-gpios in the devicetree
  * the FIFO is drained on the INT1 FIFO-threshold interrupt instead of every
  * FIFO_POLL_MS (see FIFO_WATERMARK, setup_int1(), acquisition_thread()), plus
- * imu_fifo_get_irq_stats() in imu_fifo_irq.h. fall_algo itself is unchanged. */
+ * imu_fifo_get_irq_stats() in imu_fifo_irq.h; and the FIFO is read in bursts of
+ * up to FIFO_BURST_MAX entries per I2C transfer. fall_algo itself is unchanged. */
 #include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
@@ -15,7 +16,6 @@
 
 #define FIFO_POLL_MS 10
 #define BAROMETER_POLL_MS 20
-#define SAMPLE_QUEUE_DEPTH 128
 #define FIFO_ACCEL_TAG 2
 #define FIFO_CTRL1 0x07
 #define FIFO_CTRL2 0x08
@@ -34,13 +34,25 @@
 #define FIFO_COUNT_HIGH_MASK 0x03
 #define ACCEL_BATCH_208HZ 0x05
 #define ACCEL_208HZ_16G 0x54
-/* FIFO threshold on INT1: drain every FIFO_WATERMARK samples (125 ms at
- * 208 Hz) instead of every FIFO_POLL_MS. INT1 stays high while the FIFO
- * holds at least that many entries. IRQ_FALLBACK_MS drains anyway if no
- * interrupt arrives (loose INT1 wire): late samples, never lost ones. */
-#define FIFO_WATERMARK 26
+/* FIFO threshold on INT1: drain every FIFO_WATERMARK samples (500 ms at
+ * 208 Hz; 26 / 125 ms until 2026-11-12) instead of every FIFO_POLL_MS. INT1
+ * stays high while the FIFO holds at least that many entries.
+ * IRQ_FALLBACK_MS drains anyway if no interrupt arrives (loose INT1 wire):
+ * late samples, never lost ones. Keep a batch well under fall_task.c's 1 s
+ * SAMPLE_TIMEOUT_MS, which treats a longer silence as a stalled IMU. */
+#define FIFO_WATERMARK 104
 #define INT1_FIFO_TH 0x08
-#define IRQ_FALLBACK_MS 250
+#define IRQ_FALLBACK_MS 1000
+#define FIFO_CTRL2_WTM8 0x01
+/* The acquisition thread (priority 5) queues a whole drain before the fall
+ * thread (6) runs, and a drain after a stall (a flash save) holds more than
+ * the watermark: room for two batches. */
+#define SAMPLE_QUEUE_DEPTH (2 * FIFO_WATERMARK + 64)
+/* Entries per I2C transfer. With IF_INC the LSM6DSOX address wraps from
+ * FIFO_DATA_OUT_Z_H (7Eh) back to the tag (78h), so one burst pops several
+ * entries in order (checked on the PCB: bad_tags 0, 2026-11-12). */
+#define FIFO_BURST_MAX 128
+BUILD_ASSERT(FIFO_WATERMARK < 512, "FIFO_CTRL1/2 hold a 9-bit watermark");
 
 #define IMU_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(st_lsm6dso)
 
@@ -56,6 +68,7 @@ static bool use_irq; /* INT1 configured; otherwise poll every FIFO_POLL_MS */
 static K_SEM_DEFINE(fifo_irq, 0, 1);
 static atomic_t irq_wakeups;
 static atomic_t irq_timeouts;
+static atomic_t irq_stale; /* INT1 events that arrived during a drain, dropped */
 
 K_MSGQ_DEFINE(sample_queue, sizeof(ImuFifoSample), SAMPLE_QUEUE_DEPTH, 4);
 static atomic_t fifo_reads;
@@ -138,7 +151,8 @@ static int configure_fifo(void)
     const uint8_t setup[][2] = {
         {CTRL1_XL, 0}, {CTRL2_G, 0},
         {INT1_CTRL, use_irq ? INT1_FIFO_TH : 0}, {INT2_CTRL, 0},
-        {FIFO_CTRL4, 0}, {FIFO_CTRL1, use_irq ? FIFO_WATERMARK : 0}, {FIFO_CTRL2, 0},
+        {FIFO_CTRL4, 0}, {FIFO_CTRL1, use_irq ? (FIFO_WATERMARK & 0xff) : 0},
+        {FIFO_CTRL2, use_irq && (FIFO_WATERMARK & 0x100) ? FIFO_CTRL2_WTM8 : 0},
         /* FIFO_CTRL3: gyro batching off; accel batching at 208 Hz. */
         {FIFO_CTRL3, ACCEL_BATCH_208HZ},
     };
@@ -202,16 +216,21 @@ static int drain_fifo(void)
     if (count > (unsigned)atomic_get(&fifo_peak)) {
         atomic_set(&fifo_peak, count);
     }
-    /* One FIFO entry is a tag plus six little-endian data bytes.
-     * Reading all seven pops exactly one entry, in chronological order.
-     */
+    /* One FIFO entry is a tag plus six little-endian data bytes. Reading all
+     * seven pops exactly one entry, in chronological order; a burst of n * 7
+     * pops n (see FIFO_BURST_MAX). Static: EasyDMA reads into RAM, and only
+     * this thread drains. */
+    static uint8_t burst[FIFO_BURST_MAX][7];
     for (unsigned i = 0; i < count; ++i) {
-        uint8_t entry[7];
+        const uint8_t *entry = burst[i % FIFO_BURST_MAX];
         ImuFifoSample sample;
-        ret = i2c_burst_read_dt(&imu_bus, FIFO_DATA_TAG, entry, sizeof(entry));
-        if (ret != 0) {
-            record_bus_error("FIFO entry read", ret);
-            return ret;
+        if (i % FIFO_BURST_MAX == 0) {
+            unsigned n = MIN(count - i, FIFO_BURST_MAX);
+            ret = i2c_burst_read_dt(&imu_bus, FIFO_DATA_TAG, &burst[0][0], n * 7);
+            if (ret != 0) {
+                record_bus_error("FIFO entry read", ret);
+                return ret;
+            }
         }
         if ((entry[0] >> 3) != FIFO_ACCEL_TAG) {
             atomic_inc(&bad_tags);
@@ -273,7 +292,17 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
              * detector. Same owner for both sensors; no additional wire. */
             barometer_poll();
         }
-        if (drain_fifo() != 0) {
+        int drain_err = drain_fifo();
+        if (use_irq && k_sem_count_get(&fifo_irq) > 0) {
+            /* INT1 fired again while the drain ran (one long burst plus the
+             * barometer: 104 entries take ~19 ms, a new sample comes every
+             * 4.8 ms). The FIFO is now far below the watermark, so that
+             * event is stale: without this, every batch woke the thread a
+             * second time for 0-4 samples (2026-11-12). */
+            k_sem_reset(&fifo_irq);
+            atomic_inc(&irq_stale);
+        }
+        if (drain_err != 0) {
             atomic_inc(&bus_errors);
             /* An incomplete read makes stream continuity uncertain. */
             while (1) {
