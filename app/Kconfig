@@ -144,6 +144,16 @@ config SN_WEARABLE_VOICE
 	select FPU
 	select I2S
 
+config SN_TOUCH_EDGE_CHECK
+	bool "Bench check: touch OUT pin vs debounced state, once a second"
+	help
+	  Compares the touch chip's OUT pin with sn_touch's debounced state
+	  every second. If they disagree for 2 s (longer than any debounce),
+	  logs a warning with the pin's SENSE setting and the port LATCH, IN
+	  and DETECTMODE registers, to catch an edge the sense-edge-mask path
+	  missed. It only reports; the state is not corrected. Adds one
+	  wake-up per second, so bench builds only.
+
 config SN_POWERTEST
 	bool "Bench power test hook: sensor settings over SWD"
 	help

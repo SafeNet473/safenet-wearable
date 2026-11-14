@@ -509,6 +509,50 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 		evt->recal ? " (recalibration)" : "");
 }
 
+#if defined(CONFIG_SN_TOUCH_EDGE_CHECK)
+/* Bench check for a missed touch edge: the OUT pin's interrupt goes through
+ * the port's SENSE mechanism (sense-edge-mask in the board .dts). Report only;
+ * the debounced state is left as it is, so the symptom stays visible. */
+#include <hal/nrf_gpio.h>
+
+#define TOUCH_PORT ((NRF_GPIO_Type *)DT_REG_ADDR(DT_GPIO_CTLR(DT_ALIAS(touch0), gpios)))
+#define TOUCH_PIN  DT_GPIO_PIN(DT_ALIAS(touch0), gpios)
+
+static void touch_check_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(touch_check_work, touch_check_handler);
+static uint32_t touch_mismatches;
+
+static void touch_check_handler(struct k_work *w)
+{
+	static uint32_t bad_s;
+	int raw = sn_touch_read_raw(&touch);
+	bool state = sn_touch_is_touched(&touch);
+
+	if (raw >= 0 && (bool)raw != state) {
+		if (++bad_s == 2) {
+			struct sn_touch_stats s;
+			uint32_t cnf = TOUCH_PORT->PIN_CNF[TOUCH_PIN];
+
+			sn_touch_get_stats(&touch, &s);
+			touch_mismatches++;
+			LOG_WRN("touch MISMATCH #%u: pin=%d state=%s sense=%u (0 off, 2 high, 3 low) "
+				"latch=0x%08x in=0x%08x detectmode=%u p0latch=0x%08x "
+				"edges=%u glitches=%u presses=%u",
+				touch_mismatches, raw, state ? "touched" : "not touched",
+				(unsigned)((cnf & GPIO_PIN_CNF_SENSE_Msk) >> GPIO_PIN_CNF_SENSE_Pos),
+				TOUCH_PORT->LATCH, TOUCH_PORT->IN, (unsigned)TOUCH_PORT->DETECTMODE,
+				NRF_P0->LATCH, s.edges, s.glitches, s.presses);
+		}
+	} else {
+		if (bad_s >= 2) {
+			LOG_WRN("touch mismatch cleared after %u s", bad_s);
+		}
+		bad_s = 0;
+	}
+	k_work_reschedule(&touch_check_work, K_SECONDS(1));
+}
+#endif
+
 /* ---- USB only while VBUS is present -------------------------------------- */
 
 #if defined(CONFIG_USB_DEVICE_STACK_NEXT) && !defined(CONFIG_CDC_ACM_SERIAL_ENABLE_AT_BOOT)
@@ -607,6 +651,9 @@ int main(void)
 		LOG_ERR("touch sensor: %d", err);
 	} else {
 		worn_changed(sn_touch_is_touched(&touch));
+#if defined(CONFIG_SN_TOUCH_EDGE_CHECK)
+		k_work_reschedule(&touch_check_work, K_SECONDS(1));
+#endif
 	}
 
 	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */
@@ -669,7 +716,16 @@ int main(void)
 				st.tx_frames, st.tx_dropped, st.rx_frames, st.rx_plc);
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
-			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
+			{
+				struct sn_touch_stats ts;
+
+				sn_touch_get_stats(&touch, &ts);
+				LOG_INF("touch: %s, pin %d, edges=%u glitches=%u presses=%u "
+					"recals=%u",
+					sn_touch_is_touched(&touch) ? "touched" : "not touched",
+					sn_touch_read_raw(&touch), ts.edges, ts.glitches,
+					ts.presses, ts.recals);
+			}
 			LOG_INF("audio: %s (users %u, suspended %u times)",
 				audio_users ? "on" : "off", audio_users, duplex_audio_suspends());
 			{
