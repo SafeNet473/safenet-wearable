@@ -54,17 +54,55 @@ static K_WORK_DELAYABLE_DEFINE(grace_work, grace_handler);
 static void relink_handler(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(relink_work, relink_handler);
 
-/* Lock held. */
-static void go_idle(void)
+/* After a green cancel the anchor still wants the stream until the root's
+ * VOICE_CLOSE reaches it, a few hundred ms over the mesh, so it reconnects to
+ * the wearable it just lost. A REMOTE_CALL wearable took that for a call from
+ * the root and ran an SOS grace; when the root's probe timer then closed the
+ * stream as MOVING, the cancel ended as a LIVE call (2026-11-14 fuzz: 14 of 32
+ * cancels). So after a cancel, stay non-connectable and refuse calls this long.
+ * A product wearable is never connectable when idle; this changes nothing there. */
+#define CANCEL_HOLDOFF_MS 5000
+static int64_t no_call_until;
+
+static void holdoff_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_IDLE) {
+		sn_beacon_set_connectable(REMOTE_CALL);
+	}
+	k_mutex_unlock(&lock);
+}
+static K_WORK_DELAYABLE_DEFINE(holdoff_work, holdoff_handler);
+
+/* Hangs up a refused call. sn_call_reset() sends an HCI command, which can't
+ * wait inside the Bluetooth callback that reported the call. */
+static void refuse_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_IDLE) {
+		sn_call_reset();
+	}
+	k_mutex_unlock(&lock);
+}
+static K_WORK_DEFINE(refuse_work, refuse_handler);
+
+/* Lock held. allow_call: connectable again at once (REMOTE_CALL builds). */
+static void go_idle_ex(bool allow_call)
 {
 	k_work_cancel_delayable(&grace_work);
 	k_work_cancel_delayable(&relink_work);
 	sn_clips_stop();
 	sn_call_reset();
 	sn_beacon_link(false);
-	sn_beacon_set_connectable(REMOTE_CALL);
+	sn_beacon_set_connectable(REMOTE_CALL && allow_call);
 	sn_beacon_start();
 	set_state(SN_ALARM_IDLE);
+}
+
+/* Lock held. */
+static void go_idle(void)
+{
+	go_idle_ex(true);
 }
 
 /* Lock held. */
@@ -106,6 +144,11 @@ static void on_call(enum sn_call_state cs)
 	switch (cs) {
 	case SN_CALL_PROBING:
 	case SN_CALL_LIVE:
+		if (st == SN_ALARM_IDLE && k_uptime_get() < no_call_until) {
+			LOG_WRN("call right after a cancel: refused");
+			k_work_submit(&refuse_work);
+			break;
+		}
 		k_work_cancel_delayable(&relink_work);
 		sn_beacon_link(true); /* quiet once any alert burst is done */
 		if (REMOTE_CALL && st == SN_ALARM_IDLE) {
@@ -231,7 +274,9 @@ void sn_alarm_green_pressed(void)
 	if (st == SN_ALARM_GRACE || st == SN_ALARM_CANDIDATE) {
 		LOG_WRN("cancelled");
 		(void)sn_beacon_event(SN_EVT_CANCEL);
-		go_idle();
+		no_call_until = k_uptime_get() + CANCEL_HOLDOFF_MS;
+		go_idle_ex(false);
+		k_work_reschedule(&holdoff_work, K_MSEC(CANCEL_HOLDOFF_MS));
 	}
 	k_mutex_unlock(&lock);
 }
