@@ -82,6 +82,20 @@ static volatile int64_t last_valid_ms;
 static void silence_handler(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(silence_work, silence_handler);
 
+/* An anchor that connects and never opens a CIS holds our only connection
+ * slot, so we couldn't be reached or advertise connectable (review F-29, and
+ * the leftover link of F-10). Drop such a link after this long. */
+#define CIS_WAIT_MS 3000
+
+static void cis_wait_handler(struct k_work *w)
+{
+	if (conn_ref && !cis_up) {
+		LOG_WRN("anchor connected but no CIS in %d ms: dropping the link", CIS_WAIT_MS);
+		(void)bt_conn_disconnect(conn_ref, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	}
+}
+static K_WORK_DELAYABLE_DEFINE(cis_wait_work, cis_wait_handler);
+
 /* Power changes send HCI commands, which can't wait in a BT callback. */
 static void txp_handler(struct k_work *w)
 {
@@ -138,6 +152,7 @@ static void iso_connected(struct bt_iso_chan *chan)
 	}
 	tx_seq = 0;
 	cis_up = true;
+	k_work_cancel_delayable(&cis_wait_work);
 	k_sem_reset(&tx_slots);
 	for (int i = 0; i < TX_SDUS_QUEUED; i++) {
 		k_sem_give(&tx_slots);
@@ -285,6 +300,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	sel_conn = SN_TXP_NONE;
 	LOG_INF("anchor connected");
 	k_work_submit(&txp_work);
+	k_work_reschedule(&cis_wait_work, K_MSEC(CIS_WAIT_MS));
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -295,6 +311,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	bt_conn_unref(conn_ref);
 	conn_ref = NULL;
 	cis_up = false;
+	k_work_cancel_delayable(&cis_wait_work);
 	LOG_INF("anchor disconnected: 0x%02x", reason);
 	if (test_drop) {
 		test_drop = false;

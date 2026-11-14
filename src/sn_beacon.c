@@ -4,6 +4,7 @@
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
@@ -90,6 +91,14 @@ static void adv_handler(struct k_work *w)
 	(void)bt_le_adv_stop();
 	if (on) {
 		err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
+		if (err && conn_ok) {
+			/* The one connection slot is taken (a link nobody uses, review
+			 * F-29): stay heard, so a new alert still gets out. A freed
+			 * connection re-arms the connectable advert (recycled()). */
+			param.options &= ~BT_LE_ADV_OPT_CONN;
+			conn_ok = false;
+			err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
+		}
 		if (err) {
 			/* Typically the last connection isn't freed yet. */
 			k_work_reschedule(&adv_work, K_MSEC(RETRY_MS));
@@ -112,6 +121,24 @@ static void update(void)
 {
 	k_work_reschedule(&adv_work, K_NO_WAIT);
 }
+
+/* A connection stops a connectable advertiser, and nothing else restarted it
+ * for a link the alarm didn't ask for. Re-plan on every connection, and again
+ * once its object is freed and connectable adverts can start. */
+static void beacon_connected(struct bt_conn *conn, uint8_t err)
+{
+	update();
+}
+
+static void beacon_recycled(void)
+{
+	update();
+}
+
+BT_CONN_CB_DEFINE(beacon_conn_cbs) = {
+	.connected = beacon_connected,
+	.recycled = beacon_recycled,
+};
 
 int sn_beacon_start(void)
 {
