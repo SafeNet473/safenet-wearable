@@ -39,16 +39,22 @@ static uint16_t latest_mv;
 static bool have;
 static int32_t mv_filt; /* smoothed, 0 = restart the filter */
 
-/* Typical Li-ion / LiPo resting voltage vs charge left. The BQ25185 cuts SYS
- * at about 3.0 V, so 0 % sits a little above that. */
+/* Resting voltage vs charge left for the wearable's 320 mAh 402535 LiPo,
+ * measured October 2026 (battery-characterizer: 16 mAh steps at a 68 Ohm
+ * load, 30 min rests; the mean of the two completed low-current runs, which
+ * agree within about 2 %). At about 1 mA the wearable sees close to the
+ * resting voltage. 0 % is the rested voltage after a 3.0 V loaded cutoff
+ * (3.33 V). The BQ25185 cuts SYS at about 3.0 V, so a small reserve remains
+ * below 0 %. The top few percent are the least certain: the tests started
+ * 60 s after charging. */
 static const struct {
 	uint16_t mv;
 	uint8_t pct;
 } curve[] = {
-	{4200, 100}, {4150, 95}, {4110, 90}, {4080, 85}, {4020, 80}, {3980, 75},
-	{3950, 70},  {3910, 65}, {3870, 60}, {3850, 55}, {3840, 50}, {3820, 45},
-	{3800, 40},  {3790, 35}, {3770, 30}, {3750, 25}, {3730, 20}, {3710, 15},
-	{3690, 10},  {3610, 5},  {3300, 0},
+	{4150, 100}, {4100, 97}, {4050, 93}, {4000, 89}, {3950, 84}, {3900, 80},
+	{3850, 75},  {3800, 69}, {3750, 64}, {3700, 58}, {3650, 50}, {3620, 44},
+	{3600, 37},  {3580, 30}, {3550, 22}, {3520, 18}, {3500, 15}, {3470, 10},
+	{3450, 8},   {3420, 4},  {3400, 3},  {3330, 0},
 };
 
 static uint8_t mv_to_pct(int32_t mv)
