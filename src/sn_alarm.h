@@ -20,8 +20,8 @@
  * The fall detector is paused from GRACE until IDLE: a second fall adds nothing
  * and a call needs the CPU. That also covers SN_FALL_REPEAT_S during the alarm.
  *
- * First version: buttons only, with no fall entry points and no clips, so the
- * grace period is silent. Falls and clips need no change to the rest of the path. */
+ * Entry points: the buttons and sn_alarm_fall_*(), called from main.c's fall
+ * handling. Prompts and clips are played through sn_clips.h. */
 #include <stdint.h>
 
 #include "sn_call.h"

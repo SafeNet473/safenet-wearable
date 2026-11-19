@@ -1,5 +1,6 @@
 #pragma once
-/* Wearable barometer: LPS33 on i2c1 (shared with the IMU), heights for the fall check.
+/* Wearable barometer on i2c1 (shared with the IMU), heights for the fall check:
+ * the breadboard's LPS33 or the PCB's LPS28DFW, told apart by WHO_AM_I in sn_baro.c.
  *
  * Stands in for fall_algo/src/barometer.c (not built). fall_algo's imu_fifo.c
  * still drives it through barometer.h: barometer_init() when the IMU starts,
