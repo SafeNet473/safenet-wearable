@@ -31,6 +31,7 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_prov.h"
 #include "safenet_proto.h"
 #include "sn_alarm.h"
 #include "sn_beacon.h"
@@ -577,6 +578,7 @@ int main(void)
 	usb_follow_vbus(); /* first: the console needs USB when a cable is in */
 	settings_subsys_init();
 	settings_load();
+	sn_prov_load(); /* company, wearable ID and voice key, if the totem set them */
 	event_log_init(cause);
 	err = bt_enable(NULL);
 	if (err) {
@@ -623,7 +625,7 @@ int main(void)
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
 		"f = test fall, n = not-worn prompt, c = calibrate arm hanging, "
 		"k = i2c 100/400 kHz",
-		CONFIG_SN_WEARABLE_ID);
+		sn_prov_device_id());
 	{
 		int16_t ref[3];
 		bool cal;
@@ -639,6 +641,10 @@ int main(void)
 	while (1) {
 		int c = console_getchar();
 		struct sn_call_stats st;
+
+		if (sn_prov_console_char(c)) {
+			continue; /* an "SN ..." provisioning line, not a test key */
+		}
 
 		switch (c) {
 		case 'r':

@@ -11,6 +11,7 @@
 #include "safenet_proto.h"
 #include "sn_beacon.h"
 #include "sn_txpower.h"
+#include "sn_prov.h"
 
 LOG_MODULE_REGISTER(sn_beacon, LOG_LEVEL_INF);
 
@@ -115,6 +116,9 @@ static void update(void)
 int sn_beacon_start(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
+	/* Provisioned company and wearable ID (sn_prov), else the build's. */
+	adv.company = sys_cpu_to_le16(sn_prov_company());
+	adv.wearable_id = sn_prov_device_id();
 	running = true;
 	k_mutex_unlock(&lock);
 	update();
