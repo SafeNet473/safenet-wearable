@@ -8,6 +8,8 @@
 #include "sn_beacon.h"
 #include "sn_call.h"
 #include "sn_clips.h"
+#include "event_log.h"
+#include "fall_task.h"
 
 LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 
@@ -105,9 +107,18 @@ static void go_idle(void)
 	go_idle_ex(true);
 }
 
+/* A marker in the event log, for lining the log up with a tester's notes. */
+static void log_marker(enum ev_kind k, float value)
+{
+	static const float none[3];
+
+	event_log_add(k, value, 0.0f, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, 0);
+}
+
 /* Lock held. */
 static void go_live(void)
 {
+	log_marker(EV_LIVE, kind == SN_EVT_SOS ? 2.0f : 1.0f);
 	k_work_cancel_delayable(&grace_work);
 	sn_clips_stop(); /* the call has the speaker now */
 	sn_call_go_live();
@@ -271,8 +282,11 @@ void sn_alarm_red_pressed(void)
 void sn_alarm_green_pressed(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
+	log_marker(EV_GREEN, (float)st);
 	if (st == SN_ALARM_GRACE || st == SN_ALARM_CANDIDATE) {
 		LOG_WRN("cancelled");
+		log_marker(EV_CANCEL, (float)st);
+		fall_task_repeat_reset();
 		(void)sn_beacon_event(SN_EVT_CANCEL);
 		no_call_until = k_uptime_get() + CANCEL_HOLDOFF_MS;
 		go_idle_ex(false);

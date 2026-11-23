@@ -25,19 +25,40 @@ struct ev {
 enum { RING_FALL, RING_BARO, RING_ADL, RING_COUNT };
 
 static const uint32_t ring_len[RING_COUNT] = {EV_FALL_LOG_LEN, EV_BARO_LOG_LEN, EV_ADL_LOG_LEN};
-static const uint32_t ring_start[RING_COUNT] = {0, EV_FALL_LOG_LEN,
-						EV_FALL_LOG_LEN + EV_BARO_LOG_LEN};
 
+/* The fall ring is a value of its own, so a fall session (15 falls plus the
+ * moves around them made ~50 entries in 18 min on 2026-11-23) fits; the
+ * barometer and ADL rings share the boot bookkeeping. */
 struct log_blob {
 	uint32_t total[RING_COUNT]; /* entries ever logged; index = total % LEN */
 	uint16_t boot;
 	uint16_t rsv;
 	uint32_t cause[16]; /* reset cause by boot % 16 */
-	struct ev ring[EV_FALL_LOG_LEN + EV_BARO_LOG_LEN + EV_ADL_LOG_LEN];
+	struct ev baro[EV_BARO_LOG_LEN];
 };
 /* An NVS value has to fit in one 4 kB sector. */
 BUILD_ASSERT(sizeof(struct log_blob) <= 3800);
 static struct log_blob log_data;
+
+struct fall_blob {
+	struct ev ring[EV_FALL_LOG_LEN];
+};
+BUILD_ASSERT(sizeof(struct fall_blob) <= 3800);
+static struct fall_blob fall_data;
+
+struct adl_blob {
+	struct ev ring[EV_ADL_LOG_LEN];
+};
+BUILD_ASSERT(sizeof(struct adl_blob) <= 3800);
+static struct adl_blob adl_data;
+
+static struct ev *ring_slot(struct log_blob *d, struct fall_blob *f, struct adl_blob *a, int r,
+			    uint32_t i)
+{
+	struct ev *base = r == RING_FALL ? f->ring : r == RING_BARO ? d->baro : a->ring;
+
+	return &base[i % ring_len[r]];
+}
 
 struct trace {
 	uint32_t trigger_ms;
@@ -72,22 +93,49 @@ struct pose_blob {
 	struct pose ring[EV_POSE_LEN];
 };
 BUILD_ASSERT(sizeof(struct pose_blob) <= 3800);
+BUILD_ASSERT(sizeof(struct tilt) * EV_FALL_LOG_LEN <= 3800);
 static struct pose_blob pose_data;
 
 static struct k_mutex lock;
+static bool have_data3;
+
+/* The data2 layout began with the same header, so its boot count and reset
+ * causes carry over. */
+struct old_header {
+	uint32_t total[RING_COUNT];
+	uint16_t boot;
+	uint16_t rsv;
+	uint32_t cause[16];
+};
+static struct old_header old_hdr;
+static bool have_old_hdr;
 
 static int log_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
-	if (strcmp(name, "data2") == 0 && len == sizeof(log_data)) {
+	/* data4/fall/adl/tilt2: the 2026-11-23 layout. Of the older data2/data3
+	 * only the boot count is kept; they and the old tilt are deleted at init. */
+	if (strcmp(name, "data4") == 0 && len == sizeof(log_data)) {
+		have_data3 = true;
 		return read_cb(cb_arg, &log_data, sizeof(log_data)) < 0 ? -EIO : 0;
+	}
+	if (strcmp(name, "adl") == 0 && len == sizeof(adl_data)) {
+		return read_cb(cb_arg, &adl_data, sizeof(adl_data)) < 0 ? -EIO : 0;
+	}
+	if ((strcmp(name, "data2") == 0 || strcmp(name, "data3") == 0) &&
+	    len >= sizeof(old_hdr) && !have_old_hdr) {
+		have_old_hdr = read_cb(cb_arg, &old_hdr, sizeof(old_hdr)) == sizeof(old_hdr);
+		return 0;
+	}
+	if (strcmp(name, "fall") == 0 && len == sizeof(fall_data)) {
+		return read_cb(cb_arg, &fall_data, sizeof(fall_data)) < 0 ? -EIO : 0;
 	}
 	if (strcmp(name, "pose") == 0 && len == sizeof(pose_data)) {
 		return read_cb(cb_arg, &pose_data, sizeof(pose_data)) < 0 ? -EIO : 0;
 	}
-	if (strcmp(name, "tilt") == 0 && len == sizeof(tilt_data)) {
+	if (strcmp(name, "tilt2") == 0 && len == sizeof(tilt_data)) {
 		return read_cb(cb_arg, tilt_data, sizeof(tilt_data)) < 0 ? -EIO : 0;
 	}
-	if (strcmp(name, "trace") == 0 && len == sizeof(trace_data)) {
+	if (strcmp(name, "trace2") == 0 && len == sizeof(trace_data)) {
 		return read_cb(cb_arg, &trace_data, sizeof(trace_data)) < 0 ? -EIO : 0;
 	}
 	return -ENOENT;
@@ -98,30 +146,50 @@ SETTINGS_STATIC_HANDLER_DEFINE(snlog, "snlog", NULL, log_set, NULL, NULL);
 static void save_work_handler(struct k_work *work)
 {
 	static struct log_blob copy;
+	static struct fall_blob fall_copy;
+	static struct adl_blob adl_copy;
+	static uint32_t saved_adl;
 	static struct trace_blob trace_copy;
 	static uint32_t saved_traces;
 	static struct tilt tilt_copy[EV_FALL_LOG_LEN];
 	static struct pose_blob pose_copy;
 	static uint32_t saved_poses;
 	int64_t started_ms = k_uptime_get();
-	unsigned attempted_bytes = sizeof(copy) + sizeof(tilt_copy);
+	unsigned attempted_bytes = sizeof(copy) + sizeof(fall_copy) + sizeof(tilt_copy);
 	unsigned errors = 0;
 
 	ARG_UNUSED(work);
 	k_mutex_lock(&lock, K_FOREVER);
 	copy = log_data;
+	fall_copy = fall_data;
+	adl_copy = adl_data;
 	trace_copy = trace_data;
 	memcpy(tilt_copy, tilt_data, sizeof(tilt_copy));
 	pose_copy = pose_data;
 	k_mutex_unlock(&lock);
 
-	int err = settings_save_one("snlog/data2", &copy, sizeof(copy));
+	int err = settings_save_one("snlog/data4", &copy, sizeof(copy));
 
 	if (err) {
 		errors++;
 		LOG_ERR("save: %d", err);
 	}
-	err = settings_save_one("snlog/tilt", tilt_copy, sizeof(tilt_copy));
+	if (copy.total[RING_ADL] != saved_adl) {
+		attempted_bytes += sizeof(adl_copy);
+		err = settings_save_one("snlog/adl", &adl_copy, sizeof(adl_copy));
+		if (err) {
+			errors++;
+			LOG_ERR("save adl: %d", err);
+		} else {
+			saved_adl = copy.total[RING_ADL];
+		}
+	}
+	err = settings_save_one("snlog/fall", &fall_copy, sizeof(fall_copy));
+	if (err) {
+		errors++;
+		LOG_ERR("save fall: %d", err);
+	}
+	err = settings_save_one("snlog/tilt2", tilt_copy, sizeof(tilt_copy));
 	if (err) {
 		errors++;
 		LOG_ERR("save tilt: %d", err);
@@ -138,7 +206,7 @@ static void save_work_handler(struct k_work *work)
 	}
 	if (trace_copy.total != saved_traces) {
 		attempted_bytes += sizeof(trace_copy);
-		err = settings_save_one("snlog/trace", &trace_copy, sizeof(trace_copy));
+		err = settings_save_one("snlog/trace2", &trace_copy, sizeof(trace_copy));
 		if (err) {
 			errors++;
 			LOG_ERR("save trace: %d", err);
@@ -160,6 +228,8 @@ void event_log_dump(void)
 {
 	/* A copy: the printing takes seconds and must not block event_log_add(). */
 	static struct log_blob d;
+	static struct fall_blob fd;
+	static struct adl_blob ad;
 	static struct trace_blob tr;
 	static struct tilt ti[EV_FALL_LOG_LEN];
 	static struct pose_blob po;
@@ -167,6 +237,8 @@ void event_log_dump(void)
 
 	k_mutex_lock(&lock, K_FOREVER);
 	d = log_data;
+	fd = fall_data;
+	ad = adl_data;
 	tr = trace_data;
 	memcpy(ti, tilt_data, sizeof(ti));
 	po = pose_data;
@@ -175,7 +247,8 @@ void event_log_dump(void)
 	static const char *const kind_name[] = {"ADL", "FALL", "FALL_MOVING", "FALL_BUSY",
 						    "FALL_NO_DROP", "IMU_MISSING", "BARO_DROP",
 						    "BARO_RISE", "BARO_STALL", "FALL_ARM_DOWN",
-						    "FALL_REPEAT", "IMU_STALL", "FALL_ARM_UP"};
+						    "FALL_REPEAT", "IMU_STALL", "FALL_ARM_UP",
+						    "GREEN", "CANCEL", "LIVE"};
 
 	for (int r = 0; r < RING_COUNT; r++) {
 		uint32_t n = MIN(d.total[r], ring_len[r]);
@@ -201,7 +274,7 @@ void event_log_dump(void)
 			if (next[r] == d.total[r]) {
 				continue;
 			}
-			const struct ev *c = &d.ring[ring_start[r] + next[r] % ring_len[r]];
+			const struct ev *c = ring_slot(&d, &fd, &ad, r, next[r]);
 
 			if (!e || c->boot < e->boot || (c->boot == e->boot && c->t_ms < e->t_ms)) {
 				e = c;
@@ -235,6 +308,9 @@ void event_log_dump(void)
 			LOG_INF("EVTILT boot=%u t=%u.%03us pre=[%d %d %d] post=[%d %d %d] deg=%d",
 				e->boot, e->t_ms / 1000, e->t_ms % 1000, g->pre_mg[0], g->pre_mg[1],
 				g->pre_mg[2], g->post_mg[0], g->post_mg[1], g->post_mg[2], g->deg);
+			/* Without this pause the EVLOG+EVTILT pair overran the log
+			 * buffer and ~1 line in 10 was dropped (2026-11-23 dump). */
+			k_msleep(40);
 		}
 		/* Deferred logging: one ~170-char line is ~15 ms on the 115200 UART;
 		 * 15 ms here overran the log buffer and garbled the dump. */
@@ -300,6 +376,16 @@ K_THREAD_DEFINE(evlog_dump, 2048, dump_thread, NULL, NULL, NULL, K_LOWEST_APPLIC
 void event_log_init(uint32_t reset_cause)
 {
 	k_mutex_init(&lock);
+	if (!have_data3 && have_old_hdr) {
+		log_data.boot = old_hdr.boot;
+		memcpy(log_data.cause, old_hdr.cause, sizeof(log_data.cause));
+	}
+	if (have_old_hdr) {
+		(void)settings_delete("snlog/data2");
+		(void)settings_delete("snlog/data3");
+		(void)settings_delete("snlog/tilt");
+		(void)settings_delete("snlog/trace");
+	}
 	log_data.boot++;
 	log_data.cause[log_data.boot % 16] = reset_cause;
 #if IS_ENABLED(CONFIG_UART_LINE_CTRL)
@@ -377,7 +463,7 @@ void event_log_add_at(uint32_t t_ms, enum ev_kind kind, float score, float thres
 	if (r == RING_FALL) {
 		tilt_data[log_data.total[r] % EV_FALL_LOG_LEN].valid = false;
 	}
-	log_data.ring[ring_start[r] + log_data.total[r] % ring_len[r]] = (struct ev){
+	*ring_slot(&log_data, &fall_data, &adl_data, r, log_data.total[r]) = (struct ev){
 		.t_ms = t_ms,
 		.boot = log_data.boot,
 		.kind = kind,

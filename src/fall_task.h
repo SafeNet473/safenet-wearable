@@ -43,6 +43,11 @@ int fall_task_start(const struct fall_task_cbs *cbs);
 int fall_task_calibrate_hang(int16_t out_mg[3]);
 void fall_task_hang_ref(int16_t out_mg[3], bool *calibrated);
 
+/* The wearer cancelled an alarm: the next fall that passes the checks alerts
+ * even inside SN_FALL_REPEAT_S. 2026-11-23: a real fall 14 s after a cancelled
+ * one was dropped as a repeat. Any thread. */
+void fall_task_repeat_reset(void);
+
 /* Diagnostics: log the IMU's key registers next to the values set up. */
 void fall_task_imu_dump(void);
 

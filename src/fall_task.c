@@ -18,6 +18,14 @@
 #include "sn_baro.h"
 #include "sample_clock.h"
 
+/* Set by fall_task_repeat_reset() from any thread, read by the fall thread. */
+static atomic_t repeat_reset;
+
+void fall_task_repeat_reset(void)
+{
+	atomic_set(&repeat_reset, 1);
+}
+
 LOG_MODULE_REGISTER(fall, LOG_LEVEL_INF);
 
 /* LSM6DSO registers and the values fall_algo/src/imu_fifo.c sets up. */
@@ -512,6 +520,10 @@ static void confirm_sample(const AccelSample *a, int64_t now)
 		      pre_deg > CONFIG_SN_FALL_PRE_MAX_DEG;
 	static int64_t last_alert_ms;
 	static bool alerted;
+
+	if (atomic_cas(&repeat_reset, 1, 0)) {
+		alerted = false; /* the wearer cancelled: the next fall alerts again */
+	}
 	bool repeat = alerted && now - last_alert_ms < CONFIG_SN_FALL_REPEAT_S * 1000;
 	enum ev_kind kind = !still      ? EV_FALL_MOVING
 			    : arm_up    ? EV_FALL_ARM_UP

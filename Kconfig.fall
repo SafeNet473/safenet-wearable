@@ -37,13 +37,18 @@ config SN_FALL_STILL_MG
 config SN_FALL_HANG_MAX_DEG
 	int "Gravity check: reject a FALL ending this close to arm hanging (deg, 0 = off)"
 	range 0 180
-	default 16
+	default 40
 	help
 	  A dropped arm looks like a fall to the classifier, the stillness
 	  check and the barometer, but ends hanging. 2026-10-31 on the Pro
 	  Micro: arm drops ended 9-15 deg from hanging, held poses lying down
 	  73-111 deg, sitting and T pose 63-81 deg, real falls 18 deg or more. Raised-arm
 	  drops are left to SN_FALL_PRE_MAX_DEG. No data: the check passes.
+	  40, was 16 (2026-11-23, PCB 91, left wrist, 3 sessions): 13 real
+	  falls ended 47-108 deg; the arm drops that alarmed ended 13-33 deg
+	  (side) and 19 deg (front with a thigh slap, score 14.4). Fast sits
+	  (80-105) and stretches (51-131) are not caught by this. A fall that
+	  ends with the arm hanging (slumped against a wall) is now rejected.
 
 config SN_FALL_PRE_MAX_DEG
 	int "Gravity check: reject a FALL when the arm was raised this far from hanging before it (deg, 0 = off)"
@@ -61,7 +66,9 @@ config SN_FALL_REPEAT_S
 	default 20
 	help
 	  One fall can pass the checks twice (2026-10-31: two alerts 5 s apart).
-	  A real second fall in this time isn't alerted, only logged.
+	  A real second fall in this time isn't alerted, only logged, unless the
+	  first alarm was cancelled with green: a cancel resets this
+	  (2026-11-23, a real fall 14 s after a cancelled one was dropped).
 
 config SN_FALL_HANG_X_MG
 	int "Gravity with the arm hanging, x (mg); depends on how the board is worn"
@@ -94,9 +101,19 @@ config SN_EVLOG_ADL
 	bool "Also save ADL decisions in the flash event log"
 	default y
 	help
-	  For debugging. Each ADL rewrites the ~2.5 KB log in flash (every
-	  few seconds while moving: flash wear) and pushes falls out of the
-	  64 slots. Turn off for real use; ADLs stay on the console.
+	  For debugging. ADLs have their own ring (104), saved with the rest at
+	  most every SN_EVLOG_SAVE_DELAY_MS. Turn off for real use; ADLs stay
+	  on the console.
+
+config SN_EVLOG_ADL_MIN_SCORE_X10
+	int "Save ADLs scoring at least this, x10 (-20 = -2.0)"
+	depends on SN_EVLOG_ADL
+	default -20
+	range -1000 100
+	help
+	  Walking scores about -5, so the default keeps near misses only.
+	  -1000 saves every classifier decision, for finding out why a kind of
+	  fall scores low on battery (2026-11-23: forward falls logged nothing).
 
 config SN_FALL_BARO_LOG_MS
 	int "Log the barometer height and drop every N ms (0 = off)"
