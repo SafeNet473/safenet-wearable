@@ -39,6 +39,7 @@
 #include "sn_txpower.h"
 #include "sn_touch.h"
 #include "sn_battery.h"
+#include "sn_batt_led.h"
 #include "sn_clips.h"
 #include "fall_task.h"
 #include "fall_task.h"
@@ -593,6 +594,7 @@ int main(void)
 	sn_clips_init(&io);
 	sn_beacon_start();
 	(void)sn_battery_init(); /* -ENODEV on the breadboard: no battery data */
+	(void)sn_batt_led_init(); /* battery level on the LEDs; -ENODEV without them */
 	buttons_init();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
