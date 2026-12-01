@@ -187,7 +187,7 @@ def cmd_start(a):
         http = BASE_PORT + int(w[1:])
         log = os.path.join(sdir, "%s_%s_%s.log" % (session, w, person))
         plan = os.path.join(sdir, "plan_%s_%s.json" % (session, person))
-        sys.argv = ["make_plan", session, person, plan]
+        sys.argv = ["make_plan", session, person, plan] + (["nofall"] if a.no_falls else [])
         make_plan.main()
         cmd = [sys.executable, os.path.join(TOOLS, "wearable_view.py"), "-p", dev, "-g", log,
                "--http", str(http), "--plan", plan, "--no-open"] + ([] if a.local else ["--lan"])
@@ -263,6 +263,7 @@ def main():
     s.add_argument("--local", action="store_true", help="no phone access (this computer only)")
     s.add_argument("--open", action="store_true", help="open each viewer in the browser here")
     s.add_argument("--dry-run", action="store_true", help="show what would start, start nothing")
+    s.add_argument("--no-falls", action="store_true", help="S0 only: practice with everyday moves, no falls")
     e = sub.add_parser("end", help="fetch the Pi log, score, show health")
     e.add_argument("session", choices=["S0", "S1", "S2", "S3", "s0", "s1", "s2", "s3"])
     e.add_argument("--no-pi", action="store_true", help="don't fetch from the Pi")
