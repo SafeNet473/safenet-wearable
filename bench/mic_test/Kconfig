@@ -1,0 +1,15 @@
+config I2S_MIC_GAIN
+	int "Digital gain applied to the 24-bit mic samples"
+	range 1 64
+	default 8
+
+# audio.c's speaker side, unused here.
+config DUPLEX_SPEAKER_PREFILL
+	int
+	default 5
+
+config DUPLEX_DK_AUDIO_PINS
+	bool
+	default n
+
+source "Kconfig.zephyr"

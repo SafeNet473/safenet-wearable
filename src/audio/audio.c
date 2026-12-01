@@ -487,6 +487,12 @@ void i2s_mic_frame(int16_t pcm[160])
 	}
 }
 
+/* Blocking variant for the mic test (bench/mic_test): false on timeout. */
+bool i2s_mic_frame_wait(int16_t pcm[160], uint32_t timeout_ms)
+{
+	return k_msgq_get(&mic_frames, pcm, K_MSEC(timeout_ms)) == 0;
+}
+
 int i2s_speaker_init(void)
 {
 	return initialized ? 0 : -ENODEV;
