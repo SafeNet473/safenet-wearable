@@ -90,7 +90,7 @@ config DUPLEX_DK_AUDIO_PINS
 
 endmenu
 
-# From wearable/Kconfig (high_sleep): shared wearable/src code reads these.
+# From fall_dk/Kconfig (high_sleep): shared src/ code reads these.
 config SN_EVLOG_SAVE_DELAY_MS
 	int "Batch diagnostic flash saves for this many milliseconds"
 	range 1000 60000
@@ -114,7 +114,7 @@ config SN_BARO_FIFO
 	  Disable for the original 20 ms status-poll comparison.
 
 menu "Fall detection"
-rsource "../wearable/Kconfig.fall"
+rsource "../Kconfig.fall"
 endmenu
 
 config SN_NOT_WORN_PROMPT_S
@@ -147,7 +147,7 @@ config SN_WEARABLE_VOICE
 config SN_POWERTEST
 	bool "Bench power test hook: sensor settings over SWD"
 	help
-	  Adds sn_powertest (wearable/src/sn_powertest.h), a RAM block a
+	  Adds sn_powertest (src/sn_powertest.h), a RAM block a
 	  debugger writes to change IMU and barometer settings at run time
 	  for current measurements. Bench builds only.
 

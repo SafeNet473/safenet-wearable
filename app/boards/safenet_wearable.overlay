@@ -33,7 +33,7 @@
 #define SN_I2C1_HZ I2C_BITRATE_FAST
 
 /* Fall sensors on i2c1 (P1.09 SDA / P1.08 SCL, from the board), defined in
- * ../wearable/fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
+ * ../fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
 &i2c1 {
 	st_lsm6dso@6a {
 		irq-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;

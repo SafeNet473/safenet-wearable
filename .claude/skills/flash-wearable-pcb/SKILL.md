@@ -58,24 +58,26 @@ Do not guess an ID. If the board is not in the table, ask the user.
 
 ## Build
 
-NCS v3.4.1 with the toolchain env sourced (`.voice-build/ncsenv.sh` in this repo), run from
-the NCS dir (`~/ncs/v3.4.1`). `BOARD_ROOT` must be on the command line (sysbuild needs it).
+NCS v3.4.1 with the toolchain env sourced (`ncsenv.sh`; on this laptop it is still
+`~/anchors_test/.voice-build/ncsenv.sh`), run from the NCS dir (`~/ncs/v3.4.1`).
+`BOARD_ROOT` must be on the command line (sysbuild needs it). Paths below assume this
+repo is cloned at `~/safenet-wearable`.
 
 Voice wearable app:
 ```
 source ~/anchors_test/.voice-build/ncsenv.sh
 cd ~/ncs/v3.4.1
-west build -p always -b safenet_wearable -d ~/anchors_test/.voice-build/pcb ~/anchors_test/wearable_voice -- \
-  -DBOARD_ROOT=$HOME/anchors_test -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=91 -DCONFIG_SN_REMOTE_CALL=y
+west build -p always -b safenet_wearable -d ~/safenet-wearable/build/pcb91 ~/safenet-wearable/app -- \
+  -DBOARD_ROOT=$HOME/safenet-wearable -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=91 -DCONFIG_SN_REMOTE_CALL=y
 ```
 - `-DCONFIG_SN_WEARABLE_ID=` must be the board's ID from the table.
 - `-DCONFIG_SN_COMPANY_ID=0xFFFE` for bench use, or anchors hear the other team's wearable 99.
-- Use a fresh build dir per ID (e.g. `.voice-build/pcb93`); old dirs can fail to reconfigure.
-- Output: `<build dir>/wearable_voice/zephyr/zephyr.hex`.
+- Use a fresh build dir per ID (e.g. `build/pcb93`); old dirs can fail to reconfigure.
+- Output: `<build dir>/app/zephyr/zephyr.hex`.
 
-Mic test app (streams the mic over RTT, no USB): same command with source `~/anchors_test/mic_test`,
-`-d ~/anchors_test/.voice-build/mictest`, no `-D` options except BOARD_ROOT. Hex is at
-`.voice-build/mictest/mic_test/zephyr/zephyr.hex`. Record: `mic_test/tools/mic_rtt.sh 10 /tmp/mic.wav`;
+Mic app (streams the mic over RTT, no USB): not in this repo yet. It is still uncommitted
+in `~/anchors_test/mic_test`; once committed it goes to `bench/mic_test`. Build it like the app
+with no `-D` options except BOARD_ROOT. Record: `mic_test/tools/mic_rtt.sh 10 /tmp/mic.wav`;
 live meter: `python3 mic_test/tools/mic_meter.py`.
 
 ## Flash

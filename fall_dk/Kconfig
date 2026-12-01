@@ -27,7 +27,7 @@ config SN_WEARABLE_ID
 	range 64 254
 	default 64
 
-rsource "Kconfig.fall"
+rsource "../Kconfig.fall"
 
 endmenu
 

@@ -25,7 +25,7 @@ Address `0x6A` (SDO/SA0 low) or `0x6B` (high). Breakout must have I²C pull-ups.
 ```sh
 source ~/ncs/env_v3.4.1.sh
 export ZEPHYR_BASE=~/ncs/v3.4.1/zephyr
-cd ~/safenet/imu_test
+cd bench/imu_test
 west build -b nrf5340dk/nrf5340/cpuapp -d build_imu ~/ncs/v3.4.1/zephyr/samples/sensor/lsm6dso -p -- \
   -DEXTRA_DTC_OVERLAY_FILE=$PWD/nrf5340dk_lsm6dso.overlay
 west flash -d build_imu

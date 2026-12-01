@@ -1,4 +1,4 @@
-# Fall detector settings, shared by wearable/ and wearable_voice/.
+# Fall detector settings, shared by app/ and fall_dk/.
 
 config SN_FALL_SENSITIVE
 	bool "Fall classifier: sensitivity operating point"
