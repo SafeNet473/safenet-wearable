@@ -31,6 +31,7 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_prov.h"
 #include "safenet_proto.h"
 #include "sn_alarm.h"
 #include "sn_beacon.h"
@@ -38,6 +39,7 @@
 #include "sn_txpower.h"
 #include "sn_touch.h"
 #include "sn_battery.h"
+#include "sn_batt_led.h"
 #include "sn_clips.h"
 #include "fall_task.h"
 #include "fall_task.h"
@@ -577,6 +579,7 @@ int main(void)
 	usb_follow_vbus(); /* first: the console needs USB when a cable is in */
 	settings_subsys_init();
 	settings_load();
+	sn_prov_load(); /* company, wearable ID and voice key, if the totem set them */
 	event_log_init(cause);
 	err = bt_enable(NULL);
 	if (err) {
@@ -591,6 +594,7 @@ int main(void)
 	sn_clips_init(&io);
 	sn_beacon_start();
 	(void)sn_battery_init(); /* -ENODEV on the breadboard: no battery data */
+	(void)sn_batt_led_init(); /* battery level on the LEDs; -ENODEV without them */
 	buttons_init();
 
 	const struct sn_touch_config tcfg = {.out = GPIO_DT_SPEC_GET(DT_ALIAS(touch0), gpios)};
@@ -623,7 +627,7 @@ int main(void)
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
 		"f = test fall, n = not-worn prompt, c = calibrate arm hanging, "
 		"k = i2c 100/400 kHz",
-		CONFIG_SN_WEARABLE_ID);
+		sn_prov_device_id());
 	{
 		int16_t ref[3];
 		bool cal;
@@ -639,6 +643,10 @@ int main(void)
 	while (1) {
 		int c = console_getchar();
 		struct sn_call_stats st;
+
+		if (sn_prov_console_char(c)) {
+			continue; /* an "SN ..." provisioning line, not a test key */
+		}
 
 		switch (c) {
 		case 'r':

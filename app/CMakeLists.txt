@@ -33,12 +33,16 @@ target_sources(app PRIVATE
   ${W}/sn_alarm.c
   ${W}/sn_beacon.c
   ${W}/sn_battery.c
+  ${W}/sn_batt_led.c
   ${W}/sn_call.c
   ${W}/sn_clips.c
   ${W}/sn_clips_data.c
   ${W}/audio/audio.c
   ${W}/audio/voice_crypto.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common/sn_txpower.c
+  # Provisioning: company ID, wearable ID and voice key set by the totem (sn_prov/).
+  ${CMAKE_CURRENT_SOURCE_DIR}/../nrf_common/sn_prov.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../sn_prov/sn_prov_parse.c
 )
 # safenet_proto.h lives at the repo root.
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${W} ${W}/audio ${FALL_ALGO}/src
