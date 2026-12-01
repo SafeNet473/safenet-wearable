@@ -47,6 +47,35 @@ BUSY_LOOKBACK = 75           # an uncancelled alarm this recent may still be run
                              # (S0, 2026-12-02: 13 s grace + 60 s "no anchor came back")
 
 
+STAMP_RE = re.compile(r"(?<!^)(?=\[\d\d:\d\d:\d\d\.\d+,\d+\])")
+TRACE_CM_RE = re.compile(r"EVTRACE .* cm=(.*)$")
+
+
+def read_dump(fs, log):
+    """fs.read_dump on a cleaned copy of the log.
+
+    The board's log buffer can overrun during a dump, so one line is cut off
+    and the next is glued onto it (S0 2026-12-02: an EVTRACE ending "cm= 0 -"
+    followed by the next line), which fall_session.read_dump cannot parse.
+    Glued lines are split at their timestamps and cut-off traces dropped; the
+    raw log is never changed."""
+    import tempfile
+    out = []
+    for ln in open(log, errors="replace"):
+        for part in STAMP_RE.split(fs.ANSI_RE.sub("", ln.rstrip("\n"))):
+            m = TRACE_CM_RE.search(part)
+            if m and not all(v == "x" or v.lstrip("-").isdigit() for v in m.group(1).split()):
+                continue
+            out.append(part)
+    fd, tmp = tempfile.mkstemp(suffix=".log")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+        return fs.read_dump(tmp)
+    finally:
+        os.remove(tmp)
+
+
 def load_fall_session(tools):
     path = os.path.join(tools, "fall_session.py")
     if not os.path.exists(path):
@@ -161,7 +190,7 @@ def boot_starts(fs, log, labels, evs):
     if not start and begins == []:
         # No timestamped dump lines (not a Zephyr console log): fall back to
         # fall_session's numbering, which is right when no reset went unseen.
-        _, cur, _ = fs.read_dump(log)
+        _, cur, _ = read_dump(fs, log)
         start, _ = fs.boot_starts(labels, evs, cur)
         return start
     known = sorted(start.items(), key=lambda kv: kv[1])
@@ -176,7 +205,7 @@ def score_log(fs, log, window):
     labels_path = os.path.splitext(log)[0] + ".labels.txt"
     if not os.path.exists(labels_path):
         return None, "no labels file", [], {}, None
-    evs, cur, traces = fs.read_dump(log)
+    evs, cur, traces = read_dump(fs, log)
     labels = fs.read_labels(labels_path)
     start = boot_starts(fs, log, labels, evs)
     last_t = {}
@@ -473,7 +502,7 @@ def main():
         m = WEAR_RE.search(os.path.basename(log))
         if not m:
             continue
-        evs, cur, _ = fs.read_dump(log)
+        evs, cur, _ = read_dump(fs, log)
         lp = os.path.splitext(log)[0] + ".labels.txt"
         labels = fs.read_labels(lp) if os.path.exists(lp) else []
         start = boot_starts(fs, log, labels, evs)
