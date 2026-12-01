@@ -469,7 +469,7 @@ class PortSource:
 
 
 # --- web -------------------------------------------------------------------------
-def make_handler(model, port_src, labels_path):
+def make_handler(model, port_src, labels_path, plan=None):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -486,7 +486,8 @@ def make_handler(model, port_src, labels_path):
             if self.path == "/" or self.path.startswith("/?"):
                 self.send_body(200, "text/html; charset=utf-8", PAGE.encode())
             elif self.path == "/info":
-                info = {"log": model.log_path, "keys": port_src is not None, "labels": labels_path}
+                info = {"log": model.log_path, "keys": port_src is not None, "labels": labels_path,
+                        "plan": plan}
                 self.send_body(200, "application/json", json.dumps(info).encode())
             elif self.path == "/events":
                 self.send_response(200)
@@ -610,7 +611,13 @@ def main():
     ap.add_argument("--no-open", action="store_true", help="don't open a window")
     ap.add_argument("--lan", action="store_true",
                     help="also serve on the local network, so a phone can tap the move buttons")
+    ap.add_argument("--plan", help="JSON trial plan for this wearer and session: shows the "
+                    "next planned trial at the top, labelled with one tap (held-out test)")
     a = ap.parse_args()
+    plan = None
+    if a.plan:
+        with open(a.plan, encoding="utf-8") as f:
+            plan = json.load(f)
 
     port_src = None
     if a.port:
@@ -642,7 +649,7 @@ def main():
     else:
         threading.Thread(target=follow_file, args=(model, log_path, stop), daemon=True).start()
 
-    handler_ref["h"] = make_handler(model, port_src, labels_path)
+    handler_ref["h"] = make_handler(model, port_src, labels_path, plan)
     srv.daemon_threads = True
     url = "http://127.0.0.1:%d/" % a.http
     print("wearable_view: %s %s" % ("port " + a.port if a.port else "following", log_path))
@@ -766,6 +773,20 @@ label.chk { display: inline-flex; gap: 4px; align-items: center; color: var(--in
 #moves button { padding: 10px 12px; min-height: 44px; }
 #moves button .n { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
 #moves button.flash { background: var(--hover); border-color: var(--ink2); }
+#plan { border-color: var(--s1); }
+#plan .next { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
+#plan .code { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#plan .act { font-size: 16px; color: var(--ink2); min-width: 0; }
+#plan .meta { color: var(--muted); font-size: 12px; width: 100%; }
+#plan .go { font-size: 18px; font-weight: 600; padding: 14px 18px; min-height: 56px; background: var(--s1); color: #fff; border-color: var(--s1); }
+#plan .go:disabled { background: var(--raise); color: var(--muted); border-color: var(--border); }
+#plan .wait { font-size: 15px; font-weight: 600; padding: 8px 10px; border-radius: 6px; margin-top: 8px; }
+#plan .wait.on { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn-ink); }
+#plan .wait.ok { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good-ink); }
+#plan .list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#plan .list button { padding: 8px 10px; min-height: 40px; font-variant-numeric: tabular-nums; }
+#plan .list button.done { opacity: .45; text-decoration: line-through; }
+#plan .list button.nx { border-color: var(--s1); border-width: 2px; }
 </style>
 </head>
 <body>
@@ -780,6 +801,18 @@ label.chk { display: inline-flex; gap: 4px; align-items: center; color: var(--in
   <button id="theme" title="Toggle light/dark">Theme</button>
 </header>
 <main>
+  <section class="card" id="plan" hidden>
+    <h2>Trial plan <span class="sub" id="pl-who"></span><span class="sp"></span><span class="num" id="pl-prog"></span></h2>
+    <div class="next"><span class="code" id="pl-code">-</span><span class="act" id="pl-act"></span><span class="meta" id="pl-meta"></span></div>
+    <div class="row">
+      <button class="go" id="pl-go" title="labels this trial now: tap just before the move">Label &amp; do it</button>
+      <button id="pl-undo" title="adds an UNDO label: the analysis drops the label before it">undo last</button>
+      <button id="pl-pc" title="the board reset on battery">power cycled</button>
+    </div>
+    <div class="wait" id="pl-wait" hidden></div>
+    <div class="why" id="pl-last" style="margin-top:6px"></div>
+    <div class="list" id="pl-list"></div>
+  </section>
   <section class="tiles">
     <div class="tile"><div class="k">Board uptime</div><div class="v num" id="t-up">-</div><div class="s" id="t-up2">no data yet</div></div>
     <div class="tile"><div class="k">Alarm</div><div class="v"><span class="badge" id="t-alarm">-</span></div><div class="s" id="t-alarm2"></div></div>
@@ -1106,7 +1139,7 @@ function handle(r) {
   if (r.wall != null && r.t != null && r.type === "line") S.wallOff = r.wall - r.t;
   switch (r.type) {
     case "line": queueLine(r); if (r.up != null) { $("t-up").textContent = fmtUp(r.up); if (r.wall != null) S.lastRecv = Date.now(); } break;
-    case "label": queueLine({ label: true, text: r.text, clock: r.clock, t: r.t }); S.marks.push({ t: r.t, kind: "label", text: "label: " + r.text }); moveSeen(r.text, r.clock); break;
+    case "label": queueLine({ label: true, text: r.text, clock: r.clock, t: r.t }); S.marks.push({ t: r.t, kind: "label", text: "label: " + r.text }); moveSeen(r.text, r.clock); planSeen(r.text, r.clock, S.ready); break;
     case "reboot": S.boots.push(r.t); D.ang.push({ t: r.t, v: null }); queueLine({ label: true, text: "board reset", clock: "", t: r.t }); break;
     case "grav": D.gx.push({ t: r.t, v: r.x }); D.gy.push({ t: r.t, v: r.y }); D.gz.push({ t: r.t, v: r.z });
       D.ang.push({ t: r.t, v: r.ang }); updAngleTile(r.ang); break;
@@ -1180,6 +1213,71 @@ function moveSeen(text, clock) {
   $("mv-undo").onclick = () => moveTap("UNDO");
 })();
 
+// ---------- trial plan (--plan) ----------
+// Codes are labelled bare ("F06"); tools fill_results.py matches them to the
+// plan in order. After a fall the alarm (13 s grace + up to 60 s waiting for an
+// anchor) pauses the detector, so the next move waits ALARM_WAIT_S.
+const ALARM_WAIT_S = 75;
+const P = { plan: null, hist: [], waitUntil: 0, lastTap: 0 };
+function planSeen(text, clock, live) {
+  if (text === "UNDO") { P.hist.pop(); renderPlan(); return; }
+  const m = /^([FDX]\d\d)\b/i.exec(text);
+  if (!m) return;
+  const code = m[1].toUpperCase();
+  P.hist.push({ code, clock });
+  if (live && code[0] === "F") P.waitUntil = Date.now() + ALARM_WAIT_S * 1000;
+  renderPlan();
+}
+function planState() {
+  const left = {};
+  for (const h of P.hist) left[h.code] = (left[h.code] || 0) + 1;
+  const done = P.plan.items.map(p => (left[p.code] > 0 ? (left[p.code]--, true) : false));
+  return { done, next: done.indexOf(false) };
+}
+function renderPlan() {
+  if (!P.plan) return;
+  const items = P.plan.items, { done, next } = planState();
+  const n = done.filter(Boolean).length;
+  $("pl-prog").textContent = n + " / " + items.length;
+  const it = items[next];
+  $("pl-code").textContent = it ? it.code : "done";
+  $("pl-act").textContent = it ? it.activity : "All planned trials are labelled.";
+  $("pl-meta").textContent = it ? `#${it.order} · ${it.block} · ${it.station}` : "";
+  $("pl-go").disabled = !it;
+  const last = P.hist[P.hist.length - 1];
+  $("pl-last").textContent = last ? "last label: " + last.clock + " " + last.code : "";
+  const box = $("pl-list"); box.innerHTML = "";
+  items.forEach((p, i) => {
+    const b = document.createElement("button");
+    b.textContent = p.order + ". " + p.code; b.title = p.activity + " (" + p.station + ")";
+    if (done[i]) b.className = "done"; else if (i === next) b.className = "nx";
+    b.onclick = () => { if (confirm("Label " + p.code + " now (" + p.activity + ")?")) planTap(p.code); };
+    box.appendChild(b);
+  });
+}
+function planTap(code) {
+  if (Date.now() - P.lastTap < 2000) return;  // a double tap would label twice
+  P.lastTap = Date.now();
+  moveTap(code);
+}
+function initPlan(plan) {
+  P.plan = plan; $("plan").hidden = false;
+  $("pl-who").textContent = [plan.session, plan.person, plan.wearable].filter(Boolean).join(" · ");
+  const mv = $("moves").closest(".card"); if (mv) mv.hidden = true;
+  $("pl-go").onclick = () => { const { next } = planState(); const it = P.plan.items[next]; if (it) planTap(it.code); };
+  $("pl-undo").onclick = () => moveTap("UNDO");
+  $("pl-pc").onclick = () => { if (confirm("Label POWER CYCLED (the board reset)?")) moveTap("POWER CYCLED"); };
+  renderPlan();
+}
+setInterval(() => {
+  if (!P.plan) return;
+  const w = $("pl-wait"), s = Math.ceil((P.waitUntil - Date.now()) / 1000);
+  if (!P.waitUntil) { w.hidden = true; return; }
+  w.hidden = false;
+  if (s > 0) { w.className = "wait on"; w.textContent = `Wait ${s} s before the next move: if that fall alarmed, the detector is paused.`; }
+  else { w.className = "wait ok"; w.textContent = "Ready for the next move."; }
+}, 500);
+
 // ---------- labels & keys ----------
 async function addLabel() {
   const v = $("lab").value.trim(); if (!v) return;
@@ -1189,6 +1287,7 @@ async function addLabel() {
 $("labbtn").onclick = addLabel; $("lab").onkeydown = e => { if (e.key === "Enter") addLabel(); };
 fetch("/info").then(r => r.json()).then(info => {
   $("src").title = info.log + "\nlabels: " + info.labels; S.keys = info.keys; S.logPath = info.log;
+  if (info.plan && info.plan.items && info.plan.items.length) initPlan(info.plan);
   const k = $("keys");
   if (!info.keys) { k.innerHTML = `<span class="why">Keys go through picocom (start with -p to get buttons here).</span>`; return; }
   const defs = [["s", "status"], ["c", "calibrate"], ["g", "green"], ["i", "i2c scan"], ["m", "IMU regs"], ["f", "test fall", 1], ["r", "RED (SOS)", 1]];

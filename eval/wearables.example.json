@@ -1,0 +1,11 @@
+{
+  "_help": "Copy to eval/wearables.json (not committed) and fill in. usb_serial: run 'python eval/session.py ports' with the board plugged in. mesh_id: the w= number on the Pi dashboard. port: only to override the USB-serial lookup. clock_offset_s: the clock of the laptop this wearable is plugged into, minus the Pi's, in seconds (time.is); 0 if within a second.",
+  "wearables": {
+    "W1": {"usb_serial": "22645B0C88839BC1", "mesh_id": 91, "clock_offset_s": 0},
+    "W2": {"usb_serial": "", "mesh_id": null, "clock_offset_s": 0},
+    "W3": {"usb_serial": "", "mesh_id": null, "clock_offset_s": 0},
+    "W4": {"usb_serial": "", "mesh_id": null, "clock_offset_s": 0},
+    "W5": {"usb_serial": "", "mesh_id": null, "clock_offset_s": 0}
+  },
+  "pi": {"host": "raspberrypi.local", "user": "venkiyer", "log_dir": "~/safenet/logs/raw"}
+}
