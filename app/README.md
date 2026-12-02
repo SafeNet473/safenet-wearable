@@ -1,9 +1,9 @@
-# SafeNet wearable firmware (wearable_voice)
+# SafeNet wearable firmware (app/)
 
 Firmware for the wearable PCB (board `safenet_wearable`, u-blox BMD-340 / nRF52840):
 fall detection (LSM6DSO IMU + LPS33 barometer), SOS and cancel buttons, the
 AT42QT1011 capacitive wear sensor, spoken prompts and the voice call.
-The shared modules live in `../wearable/src`.
+The shared modules live in `../src`.
 
 ## Buttons
 
@@ -87,11 +87,11 @@ See `.claude/skills/flash-wearable-pcb/SKILL.md`. In short (NCS v3.4.1):
 source ~/ncs/env_v3.4.1.sh
 export ZEPHYR_BASE=~/ncs/v3.4.1/zephyr
 cd ~/ncs/v3.4.1
-west build -p always -b safenet_wearable -d ~/safenet/wearable_voice/build_pcb<ID> ~/safenet/wearable_voice -- \
-  -DBOARD_ROOT=$HOME/safenet -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=<ID>
+west build -p always -b safenet_wearable -d ~/safenet-wearable/build/pcb<ID> ~/safenet-wearable/app -- \
+  -DBOARD_ROOT=$HOME/safenet-wearable -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=<ID>
 ```
 
-Flash `<build dir>/wearable_voice/zephyr/zephyr.hex` over SWD with an nRF52840
+Flash `<build dir>/app/zephyr/zephyr.hex` over SWD with an nRF52840
 DK as the J-Link (commands in the skill).
 
 ## Status
