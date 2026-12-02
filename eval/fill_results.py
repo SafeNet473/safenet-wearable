@@ -6,8 +6,9 @@
 
 RESULTS_DIR layout (one viewer log per wearable per session):
     S1/S1_W1_P1.log  S1/S1_W1_P1.labels.txt  ...  S1/walk_*.log (dashboard)
-    S2/...  S3/...
-    wear/day1_W1_P1.log ...   (normal wear, optional)
+    S2/...
+    S3/S3_W1_P1.log ...       (normal-wear day: alarms only, no planned trials)
+    wear/day1_W1_P1.log ...   (other normal wear, optional)
 
 Labels: the labeller types the activity code in the viewer's label box, e.g.
 "F04", optionally with the trial ("F04 t2") and words after it ("F04 propped").
@@ -37,7 +38,7 @@ from make_test_log import plan_rows  # noqa: E402
 
 DEFAULT_TOOLS = os.path.join(HERE, "..", "tools")
 LOG_RE = re.compile(r"(S\d)_(W\d)_(P\d)\.log$", re.I)
-WEAR_RE = re.compile(r"(day\d)_(W\d)_(P\d)\.log$", re.I)
+WEAR_RE = re.compile(r"(day\d|S3)_(W\d)_(P\d)\.log$", re.I)
 CODE_RE = re.compile(r"^\s*([FDX]\d\d)(?:\s+t(\d+))?\s*(.*)$", re.I)
 DASH_RE = re.compile(r"^(\d\d:\d\d:\d\d) SN t=[\d.]+ ALERT .*?\bw=(\S+).*?\bseq=(\S+)")
 SHEET_COLS = ["Event kind", "Alerted", "Rejected by", "Score", "still_mg", "drop_cm",
@@ -462,7 +463,8 @@ def main():
             cols = to_sheet(r, wid, dash, off)
             extra = [fs.fmt(r["wall"]), r.get("note", ""), "; ".join(r["check"])]
             c["excluded" if cols["Excluded"] == "Y" else "scored"] += 1
-        elif (row["session"], row["person"]) in logs_seen:
+        elif (row["session"], row["person"]) in logs_seen and row["block"] != "Stress":
+            # (optional stress tests left undone are simply blank, not excluded)
             cols = dict.fromkeys(SHEET_COLS, "")
             cols.update({"Excluded": "Y", "Exclusion reason": "no label found"})
             extra = ["", "", ""]
@@ -498,7 +500,8 @@ def main():
         summary += lines + [""]
 
     wear = []
-    for log in sorted(glob.glob(os.path.join(a.results, "wear", "*.log"))):
+    for log in sorted(glob.glob(os.path.join(a.results, "wear", "*.log")) +
+                      glob.glob(os.path.join(a.results, "S3", "*.log"))):
         m = WEAR_RE.search(os.path.basename(log))
         if not m:
             continue

@@ -28,7 +28,7 @@ FALLS = {
     "F15": "Lateral fall while sitting (faint)",
 }
 ADLS = {
-    "D01": "Walking slowly (100 s)",
+    "D01": "Walking, normal pace (60 s)",
     "D02": "Walking quickly (100 s)",
     "D03": "Jogging slowly (100 s)",
     "D04": "Jogging quickly (100 s)",
@@ -59,6 +59,19 @@ CONF = {
     "X14": "Flop backward onto sofa, lie still",
     "X15": "Sit down on floor quickly",
 }
+# Optional stress tests (scrum log, 12-02): end of Session 2, only if there is time. Not
+# something the target user does, so they are not counted in any false-alarm rate.
+STRESS = {
+    "X04": "Gaming: mouse flicks with sharp stops (2 min)",
+    "X05": "Kung fu: punches, then a still guard",
+    "X06": "Kung fu: kicks, dropping into a low horse stance",
+    "X07": "Baseball: bat swing with follow-through",
+    "X08": "Baseball: overhand throw, arm ends low",
+    "X09": "Baseball: catching a ball hard in the glove hand",
+}
+# Cut on 12-02 to fit a smaller team: D02-D04 (the 60 s walk D01 and the normal-wear day
+# cover them), D06 (fast stairs) and D17 (car). Empty this set to put them back.
+CUT = {"D02", "D03", "D04", "D06", "D17"}
 STATION = {}
 for c in ["D01", "D02", "D03", "D04", "D15", "D16", "D18", "D19", "X03", "X10", "X12", "X13"]:
     STATION[c] = "Open space"
@@ -69,26 +82,33 @@ for c in ["D07", "D08", "D09", "D10", "D11", "D12", "D13", "D14", "X01", "X02", 
 for c in ["X14", "X15"]:
     STATION[c] = "Mat"
 STATION["D17"] = "Car"
+for c in STRESS:
+    STATION[c] = "Open space"
 
-PEOPLE = ["P1", "P2", "P3", "P4", "P5"]
-GROUP = {"P1": "A", "P2": "A", "P3": "A", "P4": "B", "P5": "B"}
-# Session 3 board swap stays inside each group, so the groups can run on different days.
-WEAR = {
-    "S1": {p: (f"W{i+1}", "Left") for i, p in enumerate(PEOPLE)},
-    "S2": {p: (f"W{i+1}", "Left") for i, p in enumerate(PEOPLE)},
-    "S3": {"P1": ("W2", "Right"), "P2": ("W3", "Left"), "P3": ("W1", "Left"),
-           "P4": ("W5", "Right"), "P5": ("W4", "Left")},
-}
+# Three people by default, on one mat (the scrum log's "If only three"). If a fourth
+# joins, set N_PEOPLE = 4: pairs P1+P2 (Mat 1) and P3+P4 (Mat 2). Every person's order
+# has its own seed, so adding P4 does not change P1-P3's plans.
+N_PEOPLE = 3
+PEOPLE = [f"P{i}" for i in range(1, N_PEOPLE + 1)]
+GROUP = {p: "Mat 1" if N_PEOPLE < 4 or i < 2 else "Mat 2" for i, p in enumerate(PEOPLE)}
+# S1 and S2 are the scripted test rounds; S3 is the normal-wear day (no scripted trials).
+SESSIONS = ("S1", "S2")
+# Pn always wears Wn (W5 is the spare, no board swap); left wrist, except P1 on the right
+# wrist for all of Session 2.
+WEAR = {s: {p: (f"W{i+1}", "Right" if (s, p) == ("S2", "P1") else "Left")
+            for i, p in enumerate(PEOPLE)} for s in ("S1", "S2", "S3")}
 
 
 def session_codes(s):
-    """(code, repeats) done by one person in session s."""
-    adl = [c for c in ADLS if c not in ("D01", "D02", "D03", "D04")]
-    if s == "S1":
-        adl = list(ADLS)  # D01-D04 (100 s each) only once, in Session 1
-    x01 = 2 if s in ("S1", "S2") else 1
-    conf = [("X01", x01)] + [(c, 1) for c in CONF if c != "X01"]
-    return [(c, 1) for c in FALLS], [(c, 1) for c in adl] + conf
+    """(code, repeats) for falls, activities and optional stress tests, per person."""
+    adl = [c for c in ADLS if c not in CUT and (s == "S1" or c != "D01")]  # D01 in S1 only
+    conf = [("X01", 2)] + [(c, 1) for c in CONF if c != "X01"]
+    stress = [(c, 1) for c in STRESS] if s == "S2" else []
+    return [(c, 1) for c in FALLS], [(c, 1) for c in adl] + conf, stress
+
+
+def activity(code):
+    return FALLS.get(code) or ADLS.get(code) or CONF.get(code) or STRESS.get(code)
 
 
 def header(ws, cols, widths, fill_from=None):
@@ -107,12 +127,12 @@ def header(ws, cols, widths, fill_from=None):
 
 def plan_rows():
     """Every planned trial, in the sheet's row order. Same SEED -> same order."""
-    rng = random.Random(SEED)
     trial_no = {}
     rows = []
-    for s in ("S1", "S2", "S3"):
+    for s in SESSIONS:
         for person in PEOPLE:
-            falls, acts = session_codes(s)
+            rng = random.Random(f"{SEED}-{s}-{person}")
+            falls, acts, stress = session_codes(s)
             fall_list = [c for c, n in falls for _ in range(n)]
             rng.shuffle(fall_list)
             act_list = [c for c, n in acts for _ in range(n)]
@@ -125,6 +145,9 @@ def plan_rows():
                 ordered += group
             seq = [(c, "Fall", "Mat") for c in fall_list] + \
                   [(c, "ADL" if c.startswith("D") else "Confounder", STATION[c]) for c in ordered]
+            stress_list = [c for c, n in stress for _ in range(n)]
+            rng.shuffle(stress_list)
+            seq += [(c, "Stress", STATION[c]) for c in stress_list]   # last: optional
             w, wrist = WEAR[s][person]
             for i, (code, block, st) in enumerate(seq, 1):
                 k = (person, code)
@@ -132,7 +155,7 @@ def plan_rows():
                 n = trial_no[k]
                 rows.append({"row_id": f"{s}-{person}-{i:02d}", "session": s, "person": person,
                              "order": i, "label": f"{code} t{n}",
-                             "activity": FALLS.get(code) or ADLS.get(code) or CONF.get(code),
+                             "activity": activity(code),
                              "wearable": w, "wrist": wrist, "station": st, "block": block,
                              "code": code, "trial": n, "is_fall": block == "Fall"})
     return rows
@@ -143,6 +166,7 @@ def build():
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     HEAD_FILL = PatternFill("solid", fgColor="E8EEF4")
+    wb = Workbook()
 
     # ---------------- Guide (first, so it fills the blank Sheet1) ----------------
     g = wb.active
@@ -157,21 +181,25 @@ def build():
         ["Redo", "If a trial is lost (reboot, missing label, no calibration) set Status to Redo. Change it to Done when redone on the spare slot."],
         ["Grey columns", "Event kind to Correct are filled by the analysis script after each log dump. Do not type in them."],
         ["Setup", "Fill one row per wearable at the start of each session: PCB, build line, calibration time, battery."],
-        ["Wear", "Each person fills their own evening normal-wear rows."],
+        ["Wear", "Each person fills their own normal-wear row (Session 3)."],
         ["Alarms", "Any alarm during normal wear: cancel with green, then add a row here (time and what you were doing)."],
         ["Deviations", "Anything off-plan: excluded trial, stopped fall, reboot, swap, firmware issue."],
         ["Progress", "Live counts per person and session, and the results against the pass criteria."],
         ["Do not", "Edit Row ID, Order, Label or Code. Sort the Trials sheet for everyone (use your own filter instead). Change thresholds."],
         ["", ""],
         ["Schedule", ""],
-        ["Day 1", "Short Session 0 (45 min), then Session 1 (2 h). Dump, process, then evening normal wear."],
-        ["Day 2", "Dump wear logs, Session 2 (2 h). Process, then evening normal wear."],
-        ["Day 3", "Session 3 (2.5 h): board swap, P1 and P4 right wrist, concurrent-fall block. Spare 1 h for redos."],
+        ["Day 1", "Session 0: setup and dry run (1.5 h). Nothing counts. Firmware frozen from the end of this day."],
+        ["Day 2", "Session 1 (about 2 h): all 15 falls, D01 (60 s walk, this session only), the other activities and confounders once (X01 twice)."],
+        ["Day 3", "Session 2 (about 2 h), at least one day after Session 1: same falls, activities and confounders in a new order, P1 on the right wrist. Optional stress tests (X04 to X09) last, only if there is time."],
+        ["Day 4", "Session 3: normal-wear day. 30 min together for setup and the final dump, plus 4 to 6 h of normal life. Any class day."],
+        ["Day 5", "Spare (up to 2 h): redo trials lost to a reboot, a missing label or bad calibration."],
         ["", ""],
         ["Trial order seed", SEED],
-        ["Firmware", "final_integration a874884 (frozen)"],
-        ["Session 3 wearables", "Group A: P1-W2, P2-W3, P3-W1. Group B: P4-W5, P5-W4. P1 and P4 on the right wrist."],
-        ["D01 to D04", "100 s walking and jogging, done once per person, in Session 1 only."],
+        ["Firmware", "safenet-wearable 70edb92 (was final_integration a874884), frozen"],
+        ["People", f"{N_PEOPLE} ({', '.join(PEOPLE)}), each always on the same wearable (Pn wears Wn; W5 is the spare). "
+                   + ("One mat: two at the mat (faller and spotter), the third does activities; rotate every 5 falls."
+                      if N_PEOPLE < 4 else "Pairs P1+P2 on Mat 1 and P3+P4 on Mat 2; faller and spotter swap every 5 falls.")],
+        ["Cut", "D02 to D04, D06 and D17 are not planned (12-02, smaller team). Stress tests are not counted in any false-alarm rate."],
     ]
     for r in guide:
         g.append(r)
@@ -213,7 +241,7 @@ def build():
                 "Strap position", "Calibrated at", "Battery start %", "Battery end %",
                 "Viewer port", "Log name", "Notes"],
            [8, 9, 7, 7, 11, 8, 11, 14, 12, 11, 11, 9, 16, 30])
-    for s in ("S0", "S1", "S2", "S3"):
+    for s in ("S0",) + SESSIONS + ("S3",):
         m = WEAR["S1" if s == "S0" else s]
         for person in PEOPLE:
             w, wrist = m[person]
@@ -225,7 +253,7 @@ def build():
                 "Battery end %", "Alarms", "Log dumped", "Notes"],
            [7, 9, 13, 11, 8, 8, 7, 11, 11, 7, 10, 30])
     r = 2
-    for blk in ("Day 1 evening", "Day 2 evening"):
+    for blk in ("S3 wear day",):
         for i, person in enumerate(PEOPLE):
             we.append([person, f"W{i+1}", blk, None, None, None,
                        f'=IF(OR(E{r}="",F{r}=""),"",MOD(F{r}-E{r},1)*24)', None, None,
@@ -244,70 +272,77 @@ def build():
                 "Action taken", "Logged by"], [11, 8, 7, 9, 14, 16, 40, 30, 9])
 
     # ---------------- Progress content ----------------
+    from openpyxl.utils import get_column_letter
     T = "Trials!"
     p.append(["Trials done per person and session"])
     p["A1"].font = Font(bold=True, size=13)
     p.append([])
-    p.append(["Person", "S1 done", "S1 planned", "S2 done", "S2 planned", "S3 done", "S3 planned",
-              "Redo", "Total done"])
-    for c in range(1, 10):
+    heads = ["Person"] + [f"{s} {k}" for s in SESSIONS for k in ("done", "planned")] + \
+        ["Redo", "Total done"]
+    p.append(heads)
+    for c in range(1, len(heads) + 1):
         p.cell(3, c).font = Font(bold=True)
         p.cell(3, c).fill = HEAD_FILL
+    first, last_p = 4, 3 + len(PEOPLE)
     for i, person in enumerate(PEOPLE):
-        rr = 4 + i
+        rr = first + i
         row = [person]
-        for s in ("S1", "S2", "S3"):
+        for s in SESSIONS:
             row.append(f'=COUNTIFS({T}B:B,"{s}",{T}C:C,A{rr},{T}G:G,"Done")')
             row.append(f'=COUNTIFS({T}B:B,"{s}",{T}C:C,A{rr})')
         row.append(f'=COUNTIFS({T}C:C,A{rr},{T}G:G,"Redo")')
         row.append(f'=COUNTIFS({T}C:C,A{rr},{T}G:G,"Done")')
         p.append(row)
-    p.append(["All", "=SUM(B4:B8)", "=SUM(C4:C8)", "=SUM(D4:D8)", "=SUM(E4:E8)", "=SUM(F4:F8)",
-              "=SUM(G4:G8)", "=SUM(H4:H8)", "=SUM(I4:I8)"])
-    p.cell(9, 1).font = Font(bold=True)
+    letters = [get_column_letter(c) for c in range(2, len(heads) + 1)]
+    p.append(["All"] + [f"=SUM({c}{first}:{c}{last_p})" for c in letters])
+    p.cell(last_p + 1, 1).font = Font(bold=True)
 
     p.append([])
     p.append(["Results against the pass criteria (fill in after the analysis script runs)"])
-    p.cell(11, 1).font = Font(bold=True, size=13)
+    p.cell(last_p + 3, 1).font = Font(bold=True, size=13)
     p.append([])
     p.append(["Metric", "Count", "Of", "Rate", "Target", "Pass"])
+    hdr = last_p + 5
     for c in range(1, 7):
-        p.cell(13, c).font = Font(bold=True)
-        p.cell(13, c).fill = HEAD_FILL
+        p.cell(hdr, c).font = Font(bold=True)
+        p.cell(hdr, c).fill = HEAD_FILL
+    sens, lb, adl, conf, wear, dlv, lat = range(hdr + 1, hdr + 8)
     done = f'{T}G:G,"Done",{T}Z:Z,"<>Y",{T}S:S,"<>"'
+
+    def rate(r, op):
+        return f'=IF(C{r}=0,"",B{r}/C{r})', f'=IF(D{r}="","",IF(D{r}{op}E{r},"PASS","FAIL"))'
     p.append(["Sensitivity, all staged falls",
               f'=COUNTIFS({T}N:N,"Fall",{done},{T}S:S,"Y")',
-              f'=COUNTIFS({T}N:N,"Fall",{done})',
-              '=IF(C14=0,"",B14/C14)', 0.95, '=IF(D14="","",IF(D14>=E14,"PASS","FAIL"))'])
+              f'=COUNTIFS({T}N:N,"Fall",{done})', rate(sens, ">=")[0], 0.95, rate(sens, ">=")[1]])
     p.append(["Sensitivity, one-sided 95% lower bound", None, None,
-              '=IF(C14=0,"",IF(B14=0,0,BETA.INV(0.05,B14,C14-B14+1)))', None, None])
-    p.append(["False alarms, SisFall ADLs (D01 to D19)",
+              f'=IF(C{sens}=0,"",IF(B{sens}=0,0,BETA.INV(0.05,B{sens},C{sens}-B{sens}+1)))',
+              None, None])
+    p.append(["False alarms, SisFall ADLs (planned D codes)",
               f'=COUNTIFS({T}N:N,"ADL",{done},{T}S:S,"Y")',
-              f'=COUNTIFS({T}N:N,"ADL",{done})',
-              '=IF(C16=0,"",B16/C16)', 0.05, '=IF(D16="","",IF(D16<=E16,"PASS","FAIL"))'])
-    p.append(["False alarms, wrist confounders",
+              f'=COUNTIFS({T}N:N,"ADL",{done})', rate(adl, "<=")[0], 0.05, rate(adl, "<=")[1]])
+    p.append(["False alarms, wrist confounders (stress tests not counted)",
               f'=COUNTIFS({T}N:N,"Confounder",{done},{T}S:S,"Y")',
-              f'=COUNTIFS({T}N:N,"Confounder",{done})',
-              '=IF(C17=0,"",B17/C17)', 0.10, '=IF(D17="","",IF(D17<=E17,"PASS","FAIL"))'])
+              f'=COUNTIFS({T}N:N,"Confounder",{done})', rate(conf, "<=")[0], 0.10,
+              rate(conf, "<=")[1]])
     p.append(["False alarms per 4 h, normal wear",
-              "=COUNTA(Alarms!A2:A1000)", "=SUM(Wear!G2:G11)",
-              '=IF(C18=0,"",B18/C18*4)', 1, '=IF(D18="","",IF(D18<=E18,"PASS","FAIL"))'])
+              "=COUNTA(Alarms!A2:A1000)", f"=SUM(Wear!G2:G{1 + len(PEOPLE)})",
+              f'=IF(C{wear}=0,"",B{wear}/C{wear}*4)', 1,
+              f'=IF(D{wear}="","",IF(D{wear}<=E{wear},"PASS","FAIL"))'])
     p.append(["Delivery, alerts reaching the dashboard",
               f'=COUNTIFS({T}S:S,"Y",{T}X:X,"Y")',
-              f'=COUNTIFS({T}S:S,"Y")',
-              '=IF(C19=0,"",B19/C19)', 1, '=IF(D19="","",IF(D19>=E19,"PASS","FAIL"))'])
+              f'=COUNTIFS({T}S:S,"Y")', rate(dlv, ">=")[0], 1, rate(dlv, ">=")[1]])
     p.append(["Delivery latency, max (s), target 10 s", None, None,
               f'=IF(COUNT({T}Y:Y)=0,"",MAX({T}Y:Y))', 10,
-              '=IF(D20="","",IF(D20<=E20,"PASS","FAIL"))'])
-    for rr in (14, 15, 16, 17, 19):
+              f'=IF(D{lat}="","",IF(D{lat}<=E{lat},"PASS","FAIL"))'])
+    for rr in (sens, lb, adl, conf, dlv):
         p.cell(rr, 4).number_format = "0.0%"
         p.cell(rr, 5).number_format = "0%"
-    p.cell(18, 3).number_format = "0.0"
-    p.cell(18, 4).number_format = "0.00"
+    p.cell(wear, 3).number_format = "0.0"
+    p.cell(wear, 4).number_format = "0.00"
     p.append([])
     p.append(["Wear hours are in the Of column of the normal-wear row. Excluded trials and trials with no analysis result yet are left out."])
     p.column_dimensions["A"].width = 40
-    for col in "BCDEFGHI":
+    for col in letters:
         p.column_dimensions[col].width = 11
 
     wb.save(OUT)

@@ -1,8 +1,26 @@
 # SafeNet held-out test: how to run a session
 
-Firmware under test: a874884 (`final_integration`), frozen after Session 0. These tools live
-on branch `eval-tools` (a874884 plus test tooling only: no firmware change).
+Firmware under test: 70edb92 (anchors_test `final_integration` a874884 before the 12-01
+split), frozen after Session 0. These tools live on branch `eval-tools` (70edb92 plus test
+tooling only: no firmware change).
 Shared sheet: SafeNet Test Log (Claude artifact). Raw data: `results/` on each laptop (not in git).
+
+## Plan at a glance
+
+| Session | What |
+|---|---|
+| S0 | Setup and dry run (~1.5 h). Nothing counts. |
+| S1 | All 15 falls, D01 (60 s walk, S1 only), the other activities and confounders once (X01 twice) |
+| S2 | Same falls, activities and confounders in a new order, at least a day after S1. P1 on the **right** wrist. Optional stress tests X04-X09 last, only if there is time |
+| S3 | Normal-wear day: 4-6 h of ordinary life, setup and final dump together (~30 min) |
+| Spare | Redo trials lost to a reboot, missing label or bad calibration |
+
+Three people by default (P1-P3, one mat: two at the mat as faller and spotter, the third does
+activities; rotate every 5 falls). Pn always wears Wn; W5 is the spare. If a fourth person
+joins, set `N_PEOPLE = 4` in `eval/make_test_log.py` (P1-P3's orders do not change). Not
+planned (cut 12-02): D02-D04, D06, D17; to restore them, empty `CUT` in the same file.
+Per person: 39 trials in S1, 38 (+6 optional) in S2. With three people: 90 falls, 81 daily
+activities, 60 confounders.
 
 Commands are the same on Windows, macOS and Linux. Use `python` or `python3`, whichever
 your machine has. Run them from the repo folder.
@@ -68,6 +86,16 @@ stops all viewers. Then, per wearable, on USB:
 5. Put `results/S1/S1_results.csv` into the Trials sheet (Event kind to Exclusion reason =
    Trials R:AA), or ask Claude to.
 
+## Normal-wear day (S3)
+
+1. Together: `python eval/session.py start S3` (no trial plan, the viewer only logs).
+   On USB, per wearable: check the boot line, calibrate, note the start time and battery in the
+   Wear sheet. Unplug, strap on (left wrist), and go about the day.
+2. Any alarm: cancel with green, then add an Alarms row (time, what you were doing).
+3. End of the day: `start S3` again, plug each wearable in for ~20 s (it dumps its log), note
+   the end time and battery, then `python eval/session.py end S3`. Alarms found in the logs
+   are in `results/wear_alarms.csv`.
+
 ## Where things are
 
 | File | What |
@@ -85,5 +113,6 @@ stops all viewers. Then, per wearable, on USB:
 
 - No firmware or threshold changes from Session 1 to the end of the wear day.
 - A trial is excluded only for: IMU missing or stalled, reboot during it, no calibration,
-  missing or ambiguous label. Never for its result.
+  missing or ambiguous label. Never for its result. Optional stress tests left undone are
+  blank, not excluded, and never count toward a false-alarm rate.
 - Stop any fall that hurts. Falls only onto the mat, with a spotter.

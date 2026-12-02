@@ -27,7 +27,7 @@ RESULTS = os.path.join(REPO, "results")
 CONFIG = os.path.join(HERE, "wearables.json")
 EXAMPLE = os.path.join(HERE, "wearables.example.json")
 BASE_PORT = 8764            # W1 -> 8765 ... W5 -> 8769, the same all week
-FROZEN = "a874884"
+FROZEN = "70edb92"          # anchors_test final_integration a874884, after the 12-01 split
 
 sys.path.insert(0, HERE)
 from make_test_log import WEAR  # noqa: E402
@@ -186,11 +186,14 @@ def cmd_start(a):
             continue
         http = BASE_PORT + int(w[1:])
         log = os.path.join(sdir, "%s_%s_%s.log" % (session, w, person))
-        plan = os.path.join(sdir, "plan_%s_%s.json" % (session, person))
-        sys.argv = ["make_plan", session, person, plan] + (["nofall"] if a.no_falls else [])
-        make_plan.main()
+        plan = None
+        if session != "S3":   # S3 is the normal-wear day: no trial plan, just the log
+            plan = os.path.join(sdir, "plan_%s_%s.json" % (session, person))
+            sys.argv = ["make_plan", session, person, plan] + (["nofall"] if a.no_falls else [])
+            make_plan.main()
         cmd = [sys.executable, os.path.join(TOOLS, "wearable_view.py"), "-p", dev, "-g", log,
-               "--http", str(http), "--plan", plan, "--no-open"] + ([] if a.local else ["--lan"])
+               "--http", str(http), "--no-open"] + (["--plan", plan] if plan else []) + \
+            ([] if a.local else ["--lan"])
         out = open(os.path.join(sdir, "viewer_%s.out" % w), "a", encoding="utf-8")
         print("  %s wears %s on %s:  http://%s:%d" % (person, w, dev, ip if not a.local else "127.0.0.1", http))
         if a.dry_run:
