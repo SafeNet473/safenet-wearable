@@ -26,7 +26,8 @@ TOOLS = os.path.join(REPO, "tools")
 RESULTS = os.path.join(REPO, "results")
 CONFIG = os.path.join(HERE, "wearables.json")
 EXAMPLE = os.path.join(HERE, "wearables.example.json")
-BASE_PORT = 8764            # W1 -> 8765 ... W5 -> 8769, the same all week
+BASE_PORT = 8769            # W1 -> 8770 ... W5 -> 8774, the same all week (8766 is
+                            # often taken by Keysight's Communications Fabric)
 FROZEN = "70edb92"          # anchors_test final_integration a874884, after the 12-01 split
 
 sys.path.insert(0, HERE)

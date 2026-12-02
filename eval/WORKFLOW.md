@@ -54,7 +54,7 @@ time, and run `python eval/session.py ports`: put each board's serial into `usb_
 python eval/session.py start S1
 ```
 Starts one viewer per wearable plugged into this laptop and prints each person's phone
-address (W1 on port 8765 ... W5 on 8769, the same all week). Keep the window open; Ctrl-C
+address (W1 on port 8770 ... W5 on 8774, the same all week). Keep the window open; Ctrl-C
 stops all viewers. Then, per wearable, on USB:
 
 1. Power-cycle (disconnect battery, plug USB) and check the boot line:
