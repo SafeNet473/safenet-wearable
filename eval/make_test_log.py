@@ -88,7 +88,7 @@ for c in STRESS:
 # Three people by default, on one mat (the scrum log's "If only three"). If a fourth
 # joins, set N_PEOPLE = 4: pairs P1+P2 (Mat 1) and P3+P4 (Mat 2). Every person's order
 # has its own seed, so adding P4 does not change P1-P3's plans.
-N_PEOPLE = 3
+N_PEOPLE = 4
 PEOPLE = [f"P{i}" for i in range(1, N_PEOPLE + 1)]
 GROUP = {p: "Mat 1" if N_PEOPLE < 4 or i < 2 else "Mat 2" for i, p in enumerate(PEOPLE)}
 # S1 and S2 are the scripted test rounds; S3 is the normal-wear day (no scripted trials).
