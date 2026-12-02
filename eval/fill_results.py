@@ -59,7 +59,13 @@ def read_dump(fs, log):
     and the next is glued onto it (S0 2026-12-02: an EVTRACE ending "cm= 0 -"
     followed by the next line), which fall_session.read_dump cannot parse.
     Glued lines are split at their timestamps and cut-off traces dropped; the
-    raw log is never changed."""
+    raw log is never changed.
+
+    Every dump in the log is read, not only the last: the flash log keeps only
+    the newest events, so by the end-of-session dump a session's first falls
+    can have rolled out, and the halfway dump is where they still are (S1,
+    2026-12-03: P3's first 7 falls). Events and traces are merged without
+    duplicates; the boot reported is the last dump's."""
     import tempfile
     out = []
     for ln in open(log, errors="replace"):
@@ -68,13 +74,23 @@ def read_dump(fs, log):
             if m and not all(v == "x" or v.lstrip("-").isdigit() for v in m.group(1).split()):
                 continue
             out.append(part)
-    fd, tmp = tempfile.mkstemp(suffix=".log")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("\n".join(out) + "\n")
-        return fs.read_dump(tmp)
-    finally:
-        os.remove(tmp)
+    begins = [i for i, ln in enumerate(out) if fs.BEGIN_RE.search(ln)] or [0]
+    evs, traces, cur = {}, {}, None
+    for k, b0 in enumerate(begins):
+        seg = out[b0:begins[k + 1] if k + 1 < len(begins) else len(out)]
+        fd, tmp = tempfile.mkstemp(suffix=".log")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write("\n".join(seg) + "\n")
+            e_list, cur, t_list = fs.read_dump(tmp)
+        finally:
+            os.remove(tmp)
+        for e in e_list:
+            evs[(e["boot"], e["t"], e["kind"])] = e
+        for t in t_list:
+            traces[(t["boot"], t["t"])] = t
+    order = lambda x: (x["boot"], x["t"])
+    return sorted(evs.values(), key=order), cur, sorted(traces.values(), key=order)
 
 
 def load_fall_session(tools):
