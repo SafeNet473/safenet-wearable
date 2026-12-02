@@ -59,6 +59,15 @@ config SN_TX_POWER_ALARM_DBM
 	range -40 8
 	default 8
 
+config SN_ALARM_REG1_LDO
+	bool "REG1 on LDO in an emergency (grace and call), DC/DC otherwise"
+	default y
+	help
+	  On a board whose devicetree boots REG1 on DC/DC (the PCB), switch it
+	  to LDO from a confirmed fall, SOS or call (alarm GRACE and LIVE)
+	  until the alarm is over. Idle advertising and a silent fall candidate
+	  stay on DC/DC. No effect on boards that boot on LDO.
+
 config SN_VCC_ON_HIGH
 	bool "Pro Micro: VCC switch is on with P0.13 high"
 	default y

@@ -6,6 +6,7 @@
  *   no voice     NO_VOICE (sn_alarm_no_voice(), from the root's reminder 16) */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <hal/nrf_power.h>
 
 #include "safenet_proto.h"
 #include "sn_alarm.h"
@@ -40,10 +41,25 @@ static K_MUTEX_DEFINE(lock);
 static enum sn_alarm_state st;
 static uint8_t kind;
 static int8_t tx_override = INT8_MIN;
+static bool reg1_dcdc; /* the board booted REG1 on DC/DC (its devicetree) */
 
-/* Lock held. Normal power for the idle beacon, boosted while an alarm runs. */
+/* Lock held. Normal power for the idle beacon, boosted while an alarm runs.
+ * REG1 runs on DC/DC, which saves 0.15 mA (-20 %) at idle, except in an
+ * emergency: GRACE (confirmed fall, SOS, a call from the root) and LIVE run on
+ * LDO, so the radio and mic see no switching noise while it matters. A silent
+ * CANDIDATE stays on DC/DC: most are rejected, and switching there would be
+ * churn. Boards that boot on LDO stay so. */
 static void apply_power(void)
 {
+	if (IS_ENABLED(CONFIG_SN_ALARM_REG1_LDO) && reg1_dcdc) {
+		bool dcdc = st != SN_ALARM_GRACE && st != SN_ALARM_LIVE;
+
+		if (nrf_power_dcdcen_get(NRF_POWER) != dcdc) {
+			nrf_power_dcdcen_set(NRF_POWER, dcdc);
+			LOG_INF("REG1 %s", dcdc ? "DC/DC" : "LDO");
+		}
+	}
+
 	int8_t adv = st == SN_ALARM_IDLE ? CONFIG_SN_TX_POWER_NORMAL_DBM
 					  : CONFIG_SN_TX_POWER_ALARM_DBM;
 	int8_t link = CONFIG_SN_TX_POWER_ALARM_DBM;
@@ -281,6 +297,7 @@ static void start_alarm(uint8_t k, uint32_t grace_ms)
 int sn_alarm_init(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
+	reg1_dcdc = nrf_power_dcdcen_get(NRF_POWER);
 	apply_power();
 	if (REMOTE_CALL) {
 		LOG_WRN("remote call test build: connectable while idle");
