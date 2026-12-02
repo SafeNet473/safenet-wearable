@@ -9,6 +9,10 @@
  * a press after SN_BUTTON_DEBOUNCE_MS of steady low is the same as the keys.
  * Holding green SN_CALIBRATE_HOLD_MS with no alarm running calibrates "arm
  * hanging" for the fall checks (as the c key): wear it, let the arm hang still.
+ * Three quick green taps (each let go within SN_TAP_MAX_MS, gaps under
+ * SN_TAP_GAP_MS) with no alarm running recalibrate the touch (wear) sensor
+ * (as the w key): tap, put the wearable down off the wrist, and 2 s later its
+ * power is cycled so it learns "not worn" from what it senses then.
  * Console keys stand in for the buttons:
  *   r  red: SOS, call after SN_GRACE_SOS_MS
  *   g  green: cancel during the grace period
@@ -16,11 +20,16 @@
  *   i  scan i2c1 (also once, 3 s after boot): expect 0x5c LPS33, 0x6a LSM6DSO
  *   v  flip P0.13 (the VCC switch) between low and high, to measure VCC
  *   m  read the IMU's key registers
+ *   w  recalibrate the touch (wear) sensor: power-cycle it 2 s from now
  * Test keys:
  *   + / -  step this end's TX power (beacon and link) up or down
  *   =      back to the configured normal/alarm power
  *   x      drop the link as a radio loss would
+ *   ] / [  speaker 1 dB louder / quieter (from SN_SPEAKER_ATTEN_DB, until
+ *          reboot), then plays the fall prompt to listen
+ *   h      speaker low-cut filter (SN_SPEAKER_HPF_HZ) off / on, to compare
  * Audio: INMP441 mic and MAX98357A amp as in LE_Audio's HARDWARE.md. */
+#include <math.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
@@ -100,28 +109,83 @@ static void audio_stop(void)
 	k_mutex_unlock(&audio_lock);
 }
 
-/* Q15 gain for CONFIG_SN_SPEAKER_ATTEN_DB, from 10^(-dB/20) in 1 dB steps. */
-static int32_t speaker_gain_q15(void)
+/* Speaker attenuation, dB: CONFIG_SN_SPEAKER_ATTEN_DB, changed live by the
+ * ] / [ keys to find the loudest level that doesn't buzz. */
+static atomic_t speaker_atten_db = ATOMIC_INIT(CONFIG_SN_SPEAKER_ATTEN_DB);
+static atomic_t speaker_gain = ATOMIC_INIT(0);
+
+/* Q15 gain for an attenuation, from 10^(-dB/20) in 1 dB steps. */
+static int32_t speaker_gain_q15(int atten_db)
 {
 	int32_t g = 32768;
 
-	for (int i = 0; i < CONFIG_SN_SPEAKER_ATTEN_DB; i++) {
+	for (int i = 0; i < atten_db; i++) {
 		g = g * 29205 / 32768; /* -1 dB */
 	}
 	return g;
 }
 
+static void speaker_step(int delta_db)
+{
+	int db = CLAMP((int)atomic_get(&speaker_atten_db) + delta_db, 0, 40);
+
+	atomic_set(&speaker_atten_db, db);
+	atomic_set(&speaker_gain, speaker_gain_q15(db));
+	LOG_WRN("speaker attenuation %d dB (configured %d)", db, CONFIG_SN_SPEAKER_ATTEN_DB);
+}
+
+/* Low-cut (2nd-order Butterworth high-pass, RBJ biquad) at SN_SPEAKER_HPF_HZ.
+ * The speaker is rated from 600 Hz; bass below that only makes it buzz, so
+ * cutting it leaves room to play louder (2026-11-23: buzz from 4-5 dB
+ * attenuation without the filter). audio_play runs on one thread only. */
+#define SPEAKER_RATE_HZ 16000
+static atomic_t speaker_hpf_on = ATOMIC_INIT(CONFIG_SN_SPEAKER_HPF_HZ > 0);
+
+static float speaker_hpf(float x)
+{
+	static bool init;
+	static float b0, b1, b2, a1, a2, x1, x2, y1, y2;
+
+	if (!init) {
+		float w0 = 2.0f * 3.14159265f * MAX(CONFIG_SN_SPEAKER_HPF_HZ, 1) / SPEAKER_RATE_HZ;
+		float c = cosf(w0), alpha = sinf(w0) / (2.0f * 0.70710678f), a0 = 1.0f + alpha;
+
+		b0 = (1.0f + c) / 2.0f / a0;
+		b1 = -(1.0f + c) / a0;
+		b2 = b0;
+		a1 = -2.0f * c / a0;
+		a2 = (1.0f - alpha) / a0;
+		init = true;
+	}
+	float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+
+	x2 = x1;
+	x1 = x;
+	y2 = y1;
+	y1 = y;
+	return y;
+}
+
 static void audio_play(const int16_t *pcm, size_t n)
 {
-	static int32_t gain;
 	int16_t out[160];
+	int32_t gain = atomic_get(&speaker_gain);
+	bool hpf = CONFIG_SN_SPEAKER_HPF_HZ > 0 && atomic_get(&speaker_hpf_on);
 
 	if (!gain) {
-		gain = speaker_gain_q15();
+		gain = speaker_gain_q15(atomic_get(&speaker_atten_db));
+		atomic_set(&speaker_gain, gain);
 	}
 	n = MIN(n, ARRAY_SIZE(out));
 	for (size_t i = 0; i < n; i++) {
-		out[i] = (int16_t)(((int32_t)pcm[i] * gain) >> 15);
+		float x = pcm[i];
+
+		if (hpf) {
+			x = speaker_hpf(x);
+		}
+		float y = x * (float)gain / 32768.0f;
+
+		out[i] = (int16_t)CLAMP(y, -32768.0f, 32767.0f);
 	}
 	i2s_speaker_frame(out);
 }
@@ -333,6 +397,11 @@ static void imu_retry_handler(struct k_work *w)
 
 #define SN_BUTTON_DEBOUNCE_MS 30
 #define SN_CALIBRATE_HOLD_MS  5000
+#define SN_TAP_MAX_MS         600  /* a tap is let go within this */
+#define SN_TAP_GAP_MS         500  /* taps closer than this are one sequence */
+#define SN_TAP_AFTER_ALARM_MS 3000 /* no counting this long after a press in an alarm */
+
+static void touch_recalibrate(void);
 
 /* Arm-hanging calibration (fall_task.h), spoken: the wearer can't see a log. */
 static void calibrate_hang(void)
@@ -365,6 +434,8 @@ struct sn_button {
 	void (*pressed)(void);
 	void (*held)(void); /* still down hold_ms after the press; NULL = none */
 	uint32_t hold_ms;
+	void (*released)(uint32_t down_ms); /* let go after down_ms; NULL = none */
+	uint32_t down_at;
 };
 
 static void button_held(struct k_work *w)
@@ -389,13 +460,67 @@ static void button_debounced(struct k_work *w)
 	b->down = down;
 	if (down) {
 		LOG_WRN("%s button", b->name);
+		b->down_at = k_uptime_get_32();
 		b->pressed();
 		if (b->held) {
 			k_work_reschedule(&b->hold, K_MSEC(b->hold_ms));
 		}
 	} else {
 		k_work_cancel_delayable(&b->hold);
+		if (b->released) {
+			b->released(k_uptime_get_32() - b->down_at);
+		}
 	}
+}
+
+/* Green: cancels at once in an alarm (never waits for more taps). With no
+ * alarm, quick taps are counted on release; SN_TAP_GAP_MS after the last one
+ * the count picks a command. Exactly 3 = recalibrate the wear sensor. A long
+ * press or a hold breaks the sequence, so a hold can't also count as taps. */
+static uint8_t green_taps;
+static uint32_t green_alarm_at; /* last green press during an alarm */
+static bool green_alarm_seen;
+
+static void green_taps_done(struct k_work *w)
+{
+	uint8_t n = green_taps;
+
+	green_taps = 0;
+	if (n > 1) {
+		LOG_WRN("green tapped %u times", n);
+	}
+	if (n == 3) {
+		touch_recalibrate();
+	}
+}
+static K_WORK_DELAYABLE_DEFINE(green_taps_work, green_taps_done);
+
+static void green_pressed(void)
+{
+	if (sn_alarm_state() != SN_ALARM_IDLE) {
+		green_alarm_at = k_uptime_get_32();
+		green_alarm_seen = true;
+		green_taps = 0;
+		k_work_cancel_delayable(&green_taps_work);
+	} else {
+		/* a tap is only counted at release: hold the sequence open until then */
+		k_work_cancel_delayable(&green_taps_work);
+	}
+	sn_alarm_green_pressed();
+}
+
+static void green_released(uint32_t down_ms)
+{
+	bool after_alarm = green_alarm_seen &&
+			   k_uptime_get_32() - green_alarm_at < SN_TAP_AFTER_ALARM_MS;
+
+	if (after_alarm || down_ms > SN_TAP_MAX_MS || sn_alarm_state() != SN_ALARM_IDLE) {
+		green_taps = 0; /* cancel presses, long presses and holds aren't taps */
+		k_work_cancel_delayable(&green_taps_work);
+		return;
+	}
+	green_taps++;
+	k_work_reschedule(&green_taps_work, K_MSEC(SN_TAP_GAP_MS));
 }
 
 static void button_edge(const struct device *port, struct gpio_callback *cb, uint32_t pins)
@@ -409,8 +534,8 @@ static struct sn_button buttons[] = {
 	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_red), gpios), .name = "RED",
 	 .pressed = sn_alarm_red_pressed},
 	{.pin = GPIO_DT_SPEC_GET(DT_ALIAS(sn_green), gpios), .name = "GREEN",
-	 .pressed = sn_alarm_green_pressed, .held = calibrate_hang,
-	 .hold_ms = SN_CALIBRATE_HOLD_MS},
+	 .pressed = green_pressed, .held = calibrate_hang,
+	 .hold_ms = SN_CALIBRATE_HOLD_MS, .released = green_released},
 };
 
 static void buttons_init(void)
@@ -508,6 +633,65 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 	LOG_INF("touch %s held=%u ms%s", names[evt->type], evt->held_ms,
 		evt->recal ? " (recalibration)" : "");
 }
+
+/* Wear-sensor recalibration. The AT42QT1011 learns its "not touched" level at
+ * power-up, so cutting SENSE_PWR and turning it back on makes it relearn from
+ * whatever it senses then: do it off the wrist. Steps, on the system work
+ * queue: wait 2 s (hands off), power off for 200 ms (its supply cap drains;
+ * OUT has a pull-down, so nothing back-powers it), power on, wait 500 ms for
+ * its calibration, then read the level and say "calibrated". */
+#if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), sense_pwr_gpios)
+#define TOUCH_RECAL_WAIT_MS 2000
+#define TOUCH_RECAL_OFF_MS  200
+#define TOUCH_RECAL_CAL_MS  500
+
+static int touch_recal_step;
+
+static void touch_recal_handler(struct k_work *w)
+{
+	const struct gpio_dt_spec sense = GPIO_DT_SPEC_GET(DT_PATH(zephyr_user), sense_pwr_gpios);
+	struct k_work_delayable *dw = k_work_delayable_from_work(w);
+
+	switch (touch_recal_step++) {
+	case 0:
+		(void)sn_touch_enable(&touch, false);
+		(void)gpio_pin_set_dt(&sense, 0);
+		k_work_reschedule(dw, K_MSEC(TOUCH_RECAL_OFF_MS));
+		break;
+	case 1:
+		(void)gpio_pin_set_dt(&sense, 1);
+		k_work_reschedule(dw, K_MSEC(TOUCH_RECAL_CAL_MS));
+		break;
+	default: {
+		int err = sn_touch_enable(&touch, true);
+		bool worn = sn_touch_is_touched(&touch);
+
+		touch_recal_step = 0;
+		LOG_WRN("touch recalibrated (%d): %s", err, worn ? "touched" : "not touched");
+		worn_changed(worn);
+		if (sn_alarm_state() == SN_ALARM_IDLE) {
+			(void)sn_clips_play(err ? SN_CLIP_CALIB_FAILED : SN_CLIP_CALIBRATED);
+		}
+		break;
+	}
+	}
+}
+static K_WORK_DELAYABLE_DEFINE(touch_recal_work, touch_recal_handler);
+
+static void touch_recalibrate(void)
+{
+	if (touch_recal_step != 0) {
+		return; /* already running */
+	}
+	LOG_WRN("touch recalibration in %d s: take it off the wrist", TOUCH_RECAL_WAIT_MS / 1000);
+	k_work_reschedule(&touch_recal_work, K_MSEC(TOUCH_RECAL_WAIT_MS));
+}
+#else
+static void touch_recalibrate(void)
+{
+	LOG_WRN("touch recalibration: no SENSE_PWR on this board");
+}
+#endif
 
 /* ---- USB only while VBUS is present -------------------------------------- */
 
@@ -626,6 +810,7 @@ int main(void)
 	}
 	LOG_INF("SafeNet wearable %d: r = red, g = green, s = status, i = i2c scan, "
 		"f = test fall, n = not-worn prompt, c = calibrate arm hanging, "
+		"w = recalibrate touch, "
 		"k = i2c 100/400 kHz",
 		sn_prov_device_id());
 	{
@@ -722,11 +907,29 @@ int main(void)
 			LOG_WRN("test fall");
 			sn_alarm_fall_confirmed();
 			break;
+		case 'w':
+			touch_recalibrate();
+			break;
 		case 'c':
 			calibrate_hang();
 			break;
 		case 'n':
 			LOG_WRN("not-worn prompt (test): %d", sn_clips_play(SN_CLIP_NOT_WORN));
+			break;
+		case 'h':
+			atomic_set(&speaker_hpf_on, !atomic_get(&speaker_hpf_on));
+			LOG_WRN("speaker low-cut %d Hz: %s", CONFIG_SN_SPEAKER_HPF_HZ,
+				CONFIG_SN_SPEAKER_HPF_HZ > 0 && atomic_get(&speaker_hpf_on) ? "on" : "off");
+			if (sn_alarm_state() == SN_ALARM_IDLE) {
+				(void)sn_clips_play(SN_CLIP_FALL_PROMPT);
+			}
+			break;
+		case ']':
+		case '[':
+			speaker_step(c == ']' ? -1 : 1);
+			if (sn_alarm_state() == SN_ALARM_IDLE) {
+				(void)sn_clips_play(SN_CLIP_FALL_PROMPT);
+			}
 			break;
 		default:
 			break;
