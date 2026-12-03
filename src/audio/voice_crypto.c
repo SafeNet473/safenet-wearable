@@ -23,6 +23,9 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/printk.h>
 #include "voice_crypto.h"
+#if defined(CONFIG_SN_WEARABLE_VOICE)
+#include "sn_prov.h"
+#endif
 
 #define NONCE_LEN 13U
 #define ALG       PSA_ALG_AEAD_WITH_SHORTENED_TAG(PSA_ALG_CCM, VOICE_CRYPTO_TAG_LEN)
@@ -193,8 +196,18 @@ int voice_crypto_init(void)
 {
 	psa_key_attributes_t attrs = PSA_KEY_ATTRIBUTES_INIT;
 	uint8_t key[16];
-	int err = hex_to_key(CONFIG_CIS_DEV_KEY, key);
+	int err = 0;
 
+#if defined(CONFIG_SN_WEARABLE_VOICE)
+	/* The key the totem provisioned for this wearable (sn_prov), if any. */
+	if (sn_prov_voice_key(key)) {
+		printk("Voice key: provisioned\n");
+	} else
+#endif
+	{
+		printk("Voice key: CONFIG_CIS_DEV_KEY (development placeholder)\n");
+		err = hex_to_key(CONFIG_CIS_DEV_KEY, key);
+	}
 	if (err != 0) {
 		return err;
 	}

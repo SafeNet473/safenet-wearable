@@ -58,25 +58,27 @@ Do not guess an ID. If the board is not in the table, ask the user.
 
 ## Build
 
-NCS v3.4.1 with the toolchain env sourced (`.voice-build/ncsenv.sh` in this repo), run from
-the NCS dir (`~/ncs/v3.4.1`). `BOARD_ROOT` must be on the command line (sysbuild needs it).
+Needs NCS v3.4.1: its toolchain environment sourced (each machine has its own way, e.g. the
+nRF Connect toolchain's env script) and `ZEPHYR_BASE` pointing at its `zephyr/`. Without
+`ZEPHYR_BASE`, `west build` outside the NCS folder fails with "unknown command build".
+Run the commands below from the root of this repo. `BOARD_ROOT` must be on the command line
+(sysbuild ignores the app's own).
 
 Voice wearable app:
 ```
-source ~/anchors_test/.voice-build/ncsenv.sh
-cd ~/ncs/v3.4.1
-west build -p always -b safenet_wearable -d ~/anchors_test/.voice-build/pcb ~/anchors_test/wearable_voice -- \
-  -DBOARD_ROOT=$HOME/anchors_test -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=91 -DCONFIG_SN_REMOTE_CALL=y
+export ZEPHYR_BASE=<NCS v3.4.1>/zephyr     # after sourcing the toolchain environment
+west build -p always -b safenet_wearable -d build/pcb91 app -- \
+  -DBOARD_ROOT=$PWD -DCONFIG_SN_COMPANY_ID=0xFFFE -DCONFIG_SN_WEARABLE_ID=91 -DCONFIG_SN_REMOTE_CALL=y
 ```
 - `-DCONFIG_SN_WEARABLE_ID=` must be the board's ID from the table.
 - `-DCONFIG_SN_COMPANY_ID=0xFFFE` for bench use, or anchors hear the other team's wearable 99.
-- Use a fresh build dir per ID (e.g. `.voice-build/pcb93`); old dirs can fail to reconfigure.
-- Output: `<build dir>/wearable_voice/zephyr/zephyr.hex`.
+- Use a fresh build dir per ID (e.g. `build/pcb93`); old dirs can fail to reconfigure.
+- Output: `<build dir>/app/zephyr/zephyr.hex`, e.g. `build/pcb91/app/zephyr/zephyr.hex` (`build/` is git-ignored).
 
-Mic test app (streams the mic over RTT, no USB): same command with source `~/anchors_test/mic_test`,
-`-d ~/anchors_test/.voice-build/mictest`, no `-D` options except BOARD_ROOT. Hex is at
-`.voice-build/mictest/mic_test/zephyr/zephyr.hex`. Record: `mic_test/tools/mic_rtt.sh 10 /tmp/mic.wav`;
-live meter: `python3 mic_test/tools/mic_meter.py`.
+Mic app (streams the mic over RTT, no USB): `bench/mic_test`, on the `mic-test` branch until
+it merges. Build it like the app with no `-D` options except BOARD_ROOT. Record:
+`bench/mic_test/tools/mic_rtt.sh 10 /tmp/mic.wav`; live meter:
+`python3 bench/mic_test/tools/mic_meter.py`.
 
 ## Flash
 

@@ -1,3 +1,7 @@
 [submodule "fall_algo"]
 	path = fall_algo
-	url = https://github.com/SafeNet473/Nordic_Algo.git
+	url = git@github.com:SafeNet473/Nordic_Algo.git
+[submodule "common"]
+	path = common
+	url = git@github.com:SafeNet473/safenet-common.git
+	branch = main

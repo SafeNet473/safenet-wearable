@@ -24,7 +24,7 @@ The overlay `nRF5340dk_lps22hb.overlay` puts the sensor on `&i2c1` at `0x5c` and
 ```sh
 source ~/ncs/env_v3.4.1.sh
 export ZEPHYR_BASE=~/ncs/v3.4.1/zephyr
-cd ~/safenet/baro-test
+cd bench/baro-test
 west build -b nrf5340dk/nrf5340/cpuapp -d build_baro -p -- \
   -DEXTRA_DTC_OVERLAY_FILE=$PWD/nRF5340dk_lps22hb.overlay \
   -DCONFIG_LPS22HB_SAMPLING_RATE=10

@@ -25,6 +25,29 @@ config CIS_DEV_KEY
 	  A public placeholder that protects nothing. Real keys must be
 	  provisioned per device and must not be in source control.
 
+config SN_BATT_LED
+	bool "Show the battery level on the red and green LEDs"
+	default y
+	help
+	  Charging: red + green (yellow). Full: green. On battery: a green
+	  flash, or a red one when low. Charger fault: red blinking. Only on
+	  boards with a battery monitor and LEDs (the PCB). See sn_batt_led.h.
+
+config SN_BATT_LED_LOW_PCT
+	int "Battery LED turns red at or below this level (%)"
+	depends on SN_BATT_LED
+	range 0 100
+	default 20
+
+config SN_BATT_LED_BLINK_S
+	int "On battery, flash the LED every this many seconds (0 = keep it lit)"
+	depends on SN_BATT_LED
+	range 0 60
+	default 5
+	help
+	  A steady LED draws a few mA, several times the wearable's idle
+	  current, so on battery it only flashes briefly.
+
 config SN_TX_POWER_NORMAL_DBM
 	int "TX power of the idle beacon (dBm)"
 	range -40 8
@@ -67,7 +90,7 @@ config DUPLEX_DK_AUDIO_PINS
 
 endmenu
 
-# From wearable/Kconfig (high_sleep): shared wearable/src code reads these.
+# From fall_dk/Kconfig (high_sleep): shared src/ code reads these.
 config SN_EVLOG_SAVE_DELAY_MS
 	int "Batch diagnostic flash saves for this many milliseconds"
 	range 1000 60000
@@ -91,7 +114,7 @@ config SN_BARO_FIFO
 	  Disable for the original 20 ms status-poll comparison.
 
 menu "Fall detection"
-rsource "../wearable/Kconfig.fall"
+rsource "../Kconfig.fall"
 endmenu
 
 config SN_NOT_WORN_PROMPT_S
@@ -124,7 +147,7 @@ config SN_WEARABLE_VOICE
 config SN_POWERTEST
 	bool "Bench power test hook: sensor settings over SWD"
 	help
-	  Adds sn_powertest (wearable/src/sn_powertest.h), a RAM block a
+	  Adds sn_powertest (src/sn_powertest.h), a RAM block a
 	  debugger writes to change IMU and barometer settings at run time
 	  for current measurements. Bench builds only.
 

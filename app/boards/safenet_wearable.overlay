@@ -3,9 +3,11 @@
 #include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
 
 /* Same I2S pins as the breadboard; audio.c generates BCLK/WS (PWM1) and the
- * I2S runs as a target. The ICS-43434 mic isn't fitted on the first boards,
- * and neither is its pull-down: pull SDIN down here so the call uplink is
- * silence instead of a floating pin's noise. */
+ * I2S runs as a target. SDIN has no internal pull: the ICS-43434 is fitted on
+ * every board now and R11 pulls MIC_DATA to GND for the moments the mic
+ * tri-states, so an internal pull-down is redundant. Measured 2026-11-18 on
+ * wearable 93: removing it changes the idle current by +0.0003 mA (+/-0.004),
+ * so this is about a clean pin, not power. */
 &pinctrl {
  audio_i2s: audio_i2s {
   group1 {
@@ -15,7 +17,6 @@
   };
   group2 {
    psels = <NRF_PSEL(I2S_SDIN, 0, 24)>;
-   bias-pull-down;
   };
  };
 };
@@ -33,7 +34,7 @@
 #define SN_I2C1_HZ I2C_BITRATE_FAST
 
 /* Fall sensors on i2c1 (P1.09 SDA / P1.08 SCL, from the board), defined in
- * ../wearable/fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
+ * ../fall_sensors.overlay. LSM6DSOX INT1 on P0.27 (polled for now). */
 &i2c1 {
 	st_lsm6dso@6a {
 		irq-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
@@ -42,11 +43,15 @@
 
 / {
 	/* AT42QT1011 OUT on P1.13, high while touched. Powered from SENSE_PWR
-	 * (main.c turns it on). With no pad fitted it reads "not touched". */
+	 * (main.c turns it on). OUT is push-pull (datasheet), so there is no
+	 * internal pull: GPIO_PULL_DOWN drew 2.7 V / ~13 kohm = 0.21 mA for as long
+	 * as the wearer is wearing it (measured 2026-11-18, wearable 93: touched
+	 * minus untouched +0.21 mA with it, +0.007 mA without). Unpowered, the
+	 * pin reads low. */
 	touch {
 		compatible = "gpio-keys";
 		touch0: touch_0 {
-			gpios = <&gpio1 13 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+			gpios = <&gpio1 13 GPIO_ACTIVE_HIGH>;
 			label = "AT42QT1011 OUT";
 		};
 	};

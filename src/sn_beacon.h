@@ -1,7 +1,7 @@
 #pragma once
 /* Wearable -> anchors: the SafeNet beacon.
  *
- * Advertises sn_adv_t {SN_COMPANY_ID, CONFIG_SN_WEARABLE_ID, event_seq,
+ * Advertises sn_adv_t {company, wearable ID (both from sn_prov), event_seq,
  * event_kind} as manufacturer data every SN_BEACON_INTERVAL_MS. Every anchor in
  * range hears each packet with its passive scan and reports RSSI sightings, so
  * the root locates the wearable without any connection.

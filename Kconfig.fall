@@ -1,4 +1,4 @@
-# Fall detector settings, shared by wearable/ and wearable_voice/.
+# Fall detector settings, shared by app/ and fall_dk/.
 
 config SN_FALL_SENSITIVE
 	bool "Fall classifier: sensitivity operating point"
@@ -37,7 +37,7 @@ config SN_FALL_STILL_MG
 config SN_FALL_HANG_MAX_DEG
 	int "Gravity check: reject a FALL ending this close to arm hanging (deg, 0 = off)"
 	range 0 180
-	default 40
+	default 20
 	help
 	  A dropped arm looks like a fall to the classifier, the stillness
 	  check and the barometer, but ends hanging. 2026-10-31 on the Pro
@@ -49,6 +49,12 @@ config SN_FALL_HANG_MAX_DEG
 	  (side) and 19 deg (front with a thigh slap, score 14.4). Fast sits
 	  (80-105) and stretches (51-131) are not caught by this. A fall that
 	  ends with the arm hanging (slumped against a wall) is now rejected.
+	  20, was 40 (2026-12-04, for test Session 2): in Session 1 (4 people,
+	  PCBs 91-93) the falls this check rejected ended 26-39 deg from
+	  hanging and the non-falls 3-10 deg (three at 33). Replayed at 20:
+	  falls 26/59 -> 35/59, false alarms 13/96 -> 16/96. Chosen on Session 1
+	  only, so Session 2 is its test. Watch the arm drops (X01-X03): on
+	  11-23 side drops that alarmed ended 13-33 deg.
 
 config SN_FALL_PRE_MAX_DEG
 	int "Gravity check: reject a FALL when the arm was raised this far from hanging before it (deg, 0 = off)"

@@ -21,7 +21,7 @@
 &i2c0 { status = "disabled"; };
 
 /* Fall sensors on i2c1 (board default P1.04 SDA / P1.06 SCL), defined in
- * ../wearable/fall_sensors.overlay. LSM6DSO INT1 on P0.11 (high_sleep's
+ * ../fall_sensors.overlay. LSM6DSO INT1 on P0.11 (high_sleep's
  * choice: P0.24 is the mic's data line). */
 &i2c1 {
 	st_lsm6dso@6a {
