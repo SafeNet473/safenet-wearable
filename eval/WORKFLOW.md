@@ -1,8 +1,9 @@
 # SafeNet held-out test: how to run a session
 
-Firmware under test: 70edb92 (anchors_test `final_integration` a874884 before the 12-01
-split), frozen after Session 0. These tools live on branch `eval-tools` (70edb92 plus test
-tooling only: no firmware change).
+Firmware under test from Session 2 on: `s2-arm20` 12a613f (`main` with the arm-ended-down
+limit at 20 deg instead of 40), frozen until the end of the wear day. Session 1 ran `main`,
+whose fall code is the same as 70edb92 (anchors_test `final_integration` a874884) at 40 deg.
+These tools live on branch `eval-tools`, which includes that firmware.
 Shared sheet: SafeNet Test Log (Claude artifact). Raw data: `results/` on each laptop (not in git).
 
 ## Plan at a glance
@@ -11,7 +12,7 @@ Shared sheet: SafeNet Test Log (Claude artifact). Raw data: `results/` on each l
 |---|---|
 | S0 | Setup and dry run (~1.5 h). Nothing counts. |
 | S1 | All 15 falls, D01 (60 s walk, S1 only), the other activities and confounders once (X01 twice) |
-| S2 | Same falls, activities and confounders in a new order, at least a day after S1. P1 on the **right** wrist. Optional stress tests X04-X09 last, only if there is time |
+| S2 | On the 20 deg firmware, at least a day after S1: 10 falls (F01, F02, F03 toward and away from the wearing arm, F06, F09-F13), the same activities and confounders in a new order. P1 on the **right** wrist. Optional stress tests X04-X09 last, only if there is time |
 | S3 | Normal-wear day: 4-6 h of ordinary life, setup and final dump together (~30 min) |
 | Spare | Redo trials lost to a reboot, missing label or bad calibration |
 
@@ -19,8 +20,8 @@ Three people by default (P1-P3, one mat: two at the mat as faller and spotter, t
 activities; rotate every 5 falls). Pn always wears Wn; W5 is the spare. If a fourth person
 joins, set `N_PEOPLE = 4` in `eval/make_test_log.py` (P1-P3's orders do not change). Not
 planned (cut 12-02): D02-D04, D06, D17; to restore them, empty `CUT` in the same file.
-Per person: 39 trials in S1, 38 (+6 optional) in S2. With three people: 90 falls, 81 daily
-activities, 60 confounders.
+Per person: 39 trials in S1, 33 (+6 optional) in S2. Compare S1 and S2 only on the falls both
+have; replay either session at another arm limit with `python eval/arm_sweep.py S2`.
 
 Commands are the same on Windows, macOS and Linux. Use `python` or `python3`, whichever
 your machine has. Run them from the repo folder.

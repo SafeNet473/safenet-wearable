@@ -28,7 +28,8 @@ CONFIG = os.path.join(HERE, "wearables.json")
 EXAMPLE = os.path.join(HERE, "wearables.example.json")
 BASE_PORT = 8769            # W1 -> 8770 ... W5 -> 8774, the same all week (8766 is
                             # often taken by Keysight's Communications Fabric)
-FROZEN = "70edb92"          # anchors_test final_integration a874884, after the 12-01 split
+FROZEN = "12a613f"          # s2-arm20: main + arm-ended-down 20 deg, from Session 2 on
+                            # (Session 1 ran main: fall code = 70edb92 / a874884, 40 deg)
 
 sys.path.insert(0, HERE)
 from make_test_log import WEAR  # noqa: E402

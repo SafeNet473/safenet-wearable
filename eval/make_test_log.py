@@ -99,16 +99,31 @@ WEAR = {s: {p: (f"W{i+1}", "Right" if (s, p) == ("S2", "P1") else "Left")
             for i, p in enumerate(PEOPLE)} for s in ("S1", "S2", "S3")}
 
 
+# Session 2 falls (decided 2026-12-04, before Session 2): one per mechanism, not all 15,
+# to fit the team's time. Kept: walking forward/backward (F01, F02; F04 and F05 end like
+# F01), the lateral slip twice, toward and away from the wearing arm (a wrist sensor
+# sees those differently), the standing faint (F06), the four chair transfers (F09-F12;
+# F08 ends like F09/F10) and the seated faint (F13; F14 and F15 alike). Dropped: F04,
+# F05, F07, F08, F14, F15. Report Session 1 in full and compare sessions only on the
+# falls both have.
+S2_FALLS = [("F01", ""), ("F02", ""), ("F03", "toward the wearing arm"),
+            ("F03", "away from the wearing arm"), ("F06", ""), ("F09", ""), ("F10", ""),
+            ("F11", ""), ("F12", ""), ("F13", "")]
+
+
 def session_codes(s):
-    """(code, repeats) for falls, activities and optional stress tests, per person."""
+    """Falls as (code, note), then (code, repeats) for activities and optional stress
+    tests, per person."""
     adl = [c for c in ADLS if c not in CUT and (s == "S1" or c != "D01")]  # D01 in S1 only
     conf = [("X01", 2)] + [(c, 1) for c in CONF if c != "X01"]
     stress = [(c, 1) for c in STRESS] if s == "S2" else []
-    return [(c, 1) for c in FALLS], [(c, 1) for c in adl] + conf, stress
+    falls = list(S2_FALLS) if s == "S2" else [(c, "") for c in FALLS]
+    return falls, [(c, 1) for c in adl] + conf, stress
 
 
-def activity(code):
-    return FALLS.get(code) or ADLS.get(code) or CONF.get(code) or STRESS.get(code)
+def activity(code, note=""):
+    text = FALLS.get(code) or ADLS.get(code) or CONF.get(code) or STRESS.get(code)
+    return "%s, %s" % (text, note) if note else text
 
 
 def header(ws, cols, widths, fill_from=None):
@@ -133,7 +148,7 @@ def plan_rows():
         for person in PEOPLE:
             rng = random.Random(f"{SEED}-{s}-{person}")
             falls, acts, stress = session_codes(s)
-            fall_list = [c for c, n in falls for _ in range(n)]
+            fall_list = list(falls)            # (code, note)
             rng.shuffle(fall_list)
             act_list = [c for c, n in acts for _ in range(n)]
             stations = sorted({STATION[c] for c in act_list})
@@ -143,19 +158,20 @@ def plan_rows():
                 group = [c for c in act_list if STATION[c] == st]
                 rng.shuffle(group)
                 ordered += group
-            seq = [(c, "Fall", "Mat") for c in fall_list] + \
-                  [(c, "ADL" if c.startswith("D") else "Confounder", STATION[c]) for c in ordered]
+            seq = [(c, "Fall", "Mat", note) for c, note in fall_list] + \
+                  [(c, "ADL" if c.startswith("D") else "Confounder", STATION[c], "")
+                   for c in ordered]
             stress_list = [c for c, n in stress for _ in range(n)]
             rng.shuffle(stress_list)
-            seq += [(c, "Stress", STATION[c]) for c in stress_list]   # last: optional
+            seq += [(c, "Stress", STATION[c], "") for c in stress_list]   # last: optional
             w, wrist = WEAR[s][person]
-            for i, (code, block, st) in enumerate(seq, 1):
+            for i, (code, block, st, note) in enumerate(seq, 1):
                 k = (person, code)
                 trial_no[k] = trial_no.get(k, 0) + 1
                 n = trial_no[k]
                 rows.append({"row_id": f"{s}-{person}-{i:02d}", "session": s, "person": person,
                              "order": i, "label": f"{code} t{n}",
-                             "activity": activity(code),
+                             "activity": activity(code, note),
                              "wearable": w, "wrist": wrist, "station": st, "block": block,
                              "code": code, "trial": n, "is_fall": block == "Fall"})
     return rows
@@ -190,12 +206,12 @@ def build():
         ["Schedule", ""],
         ["Day 1", "Session 0: setup and dry run (1.5 h). Nothing counts. Firmware frozen from the end of this day."],
         ["Day 2", "Session 1 (about 2 h): all 15 falls, D01 (60 s walk, this session only), the other activities and confounders once (X01 twice)."],
-        ["Day 3", "Session 2 (about 2 h), at least one day after Session 1: same falls, activities and confounders in a new order, P1 on the right wrist. Optional stress tests (X04 to X09) last, only if there is time."],
+        ["Day 3", "Session 2 (about 1.5 h), at least one day after Session 1, on the 20 deg firmware: 10 falls (F01, F02, F03 toward and away from the wearing arm, F06, F09-F13), the same activities and confounders in a new order, P1 on the right wrist. Optional stress tests (X04 to X09) last, only if there is time."],
         ["Day 4", "Session 3: normal-wear day. 30 min together for setup and the final dump, plus 4 to 6 h of normal life. Any class day."],
         ["Day 5", "Spare (up to 2 h): redo trials lost to a reboot, a missing label or bad calibration."],
         ["", ""],
         ["Trial order seed", SEED],
-        ["Firmware", "safenet-wearable 70edb92 (was final_integration a874884), frozen"],
+        ["Firmware", "Session 1: main (fall code = 70edb92 / a874884, arm-ended-down 40 deg). Session 2 on: s2-arm20 12a613f (main + arm-ended-down 20 deg), frozen"],
         ["People", f"{N_PEOPLE} ({', '.join(PEOPLE)}), each always on the same wearable (Pn wears Wn; W5 is the spare). "
                    + ("One mat: two at the mat (faller and spotter), the third does activities; rotate every 5 falls."
                       if N_PEOPLE < 4 else "Pairs P1+P2 on Mat 1 and P3+P4 on Mat 2; faller and spotter swap every 5 falls.")],
