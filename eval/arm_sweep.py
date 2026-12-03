@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exploratory, not reported accuracy: replay a session's fall checks at other
-"arm ended down" limits (CONFIG_SN_FALL_HANG_MAX_DEG, 40 in the frozen firmware).
+"arm ended down" limits (CONFIG_SN_FALL_HANG_MAX_DEG: 40 in Session 1, 20 from Session 2).
 
     python eval/arm_sweep.py S1                  from the repo folder
     python eval/arm_sweep.py S2 --limits 40,20   only these limits
@@ -9,8 +9,8 @@ Each labelled trial's matched event (as fill_results.py matches it) is joined to
 its EVTILT gravity vectors and the wearer's last saved calibration, and
 fall_task.c's checks are re-run: still <= 600 mg, no more than 60 deg from
 hanging before, more than LIMIT deg from hanging after, max baro drop >= 20 cm
-or none. At 40 deg this must give the same alarms as the session did; the
-script says so before it prints anything else.
+or none. At the limit the session ran with (RAN_DEG) this must give the same
+alarms as the session did; the script says so before it prints anything else.
 
 A limit chosen on one session is a fair test only on another session's data.
 """
@@ -28,7 +28,10 @@ import fill_results as fr  # noqa: E402
 TILT = re.compile(r"EVTILT boot=(\d+) t=([\d.]+)s pre=\[(-?\d+) (-?\d+) (-?\d+)\] "
                   r"post=\[(-?\d+) (-?\d+) (-?\d+)\]")
 CAL = re.compile(r"calibration: arm hanging = \[(-?\d+) (-?\d+) (-?\d+)\] mg, saved")
-STILL_MG, PRE_MAX_DEG, MIN_DROP_CM, NOW_DEG = 600, 60, 20, 40
+STILL_MG, PRE_MAX_DEG, MIN_DROP_CM = 600, 60, 20
+# The arm-ended-down limit each session ran with: S1 on main (40), then s2-arm20 (20).
+RAN_DEG = {"S1": 40}
+DEFAULT_RAN_DEG = 20
 
 
 def angle(a, b):
@@ -86,27 +89,28 @@ def main():
     ap.add_argument("--tools", default=os.path.join(HERE, "..", "tools"))
     ap.add_argument("--limits", default="40,35,30,25,20,15,10,0")
     a = ap.parse_args()
+    now = RAN_DEG.get(a.session.upper(), DEFAULT_RAN_DEG)
     rows = load(a.results, a.session.upper(), fr.load_fall_session(a.tools))
     falls = [r for r in rows if r["fall"]]
     non = [r for r in rows if not r["fall"]]
     if not falls:
         sys.exit("no scored trials")
-    same = (sum(alerts(r, NOW_DEG) for r in falls) == sum(r["alarm"] for r in falls) and
-            sum(alerts(r, NOW_DEG) for r in non) == sum(r["alarm"] for r in non))
+    same = (sum(alerts(r, now) for r in falls) == sum(r["alarm"] for r in falls) and
+            sum(alerts(r, now) for r in non) == sum(r["alarm"] for r in non))
     print("%s: %d falls, %d non-falls. Replay at %d deg matches the session: %s"
-          % (a.session.upper(), len(falls), len(non), NOW_DEG, "yes" if same else "NO, do not use"))
-    print("\nlimit  falls caught     false alarms     non-falls that start alarming")
+          % (a.session.upper(), len(falls), len(non), now, "yes" if same else "NO, do not use"))
+    print("\nlimit  falls caught     false alarms     non-falls alarming that did not at %d" % now)
     for lim in (int(x) for x in a.limits.split(",")):
         f, n = sum(alerts(r, lim) for r in falls), sum(alerts(r, lim) for r in non)
         new = ["%s %s (%.0f)" % (r["person"], r["code"], r["hang"]) for r in non
-               if alerts(r, lim) and not alerts(r, NOW_DEG)]
+               if alerts(r, lim) and not alerts(r, now)]
         print("%3d    %2d/%d = %3.0f%%   %2d/%d = %3.0f%%   %s"
               % (lim, f, len(falls), 100 * f / len(falls), n, len(non), 100 * n / len(non),
                  ", ".join(new) or "-"))
-    print("\nRejected as 'arm ended down' at %d deg, angle from hanging:" % NOW_DEG)
+    print("\nRejected as 'arm ended down' at %d deg, angle from hanging:" % now)
     for name, group in (("falls", falls), ("non-falls", non)):
         v = sorted((r["hang"], r["person"], r["code"]) for r in group
-                   if r.get("hang") is not None and r["hang"] <= NOW_DEG and alerts(r, -1))
+                   if r.get("hang") is not None and r["hang"] <= now and alerts(r, -1))
         print("  %-9s %s" % (name + ":", ", ".join("%s %s %.0f" % (p, c, h) for h, p, c in v) or "-"))
 
 
