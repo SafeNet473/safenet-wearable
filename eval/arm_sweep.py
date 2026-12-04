@@ -35,10 +35,12 @@ DEFAULT_RAN_DEG = 20
 
 
 def angle(a, b):
+    """As fall_task.c angle_deg(): whole degrees, truncated (S2 P2 X15 ended at 20.04,
+    which the firmware saw as 20 and rejected at the 20 deg limit)."""
     n = math.hypot(*a) * math.hypot(*b)
     if not n:
         return None
-    return math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / n))))
+    return int(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / n))) * 57.29578)
 
 
 def load(results, session, fs):
