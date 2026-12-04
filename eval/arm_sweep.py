@@ -105,8 +105,8 @@ def main():
         new = ["%s %s (%.0f)" % (r["person"], r["code"], r["hang"]) for r in non
                if alerts(r, lim) and not alerts(r, now)]
         print("%3d    %2d/%d = %3.0f%%   %2d/%d = %3.0f%%   %s"
-              % (lim, f, len(falls), 100 * f / len(falls), n, len(non), 100 * n / len(non),
-                 ", ".join(new) or "-"))
+              % (lim, f, len(falls), 100 * f / len(falls), n, len(non),
+                 100 * n / len(non) if non else 0, ", ".join(new) or "-"))
     print("\nRejected as 'arm ended down' at %d deg, angle from hanging:" % now)
     for name, group in (("falls", falls), ("non-falls", non)):
         v = sorted((r["hang"], r["person"], r["code"]) for r in group
