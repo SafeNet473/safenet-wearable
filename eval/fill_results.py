@@ -236,11 +236,20 @@ def score_log(fs, log, window):
     cancels = [e for e in evs if e["kind"] == "CANCEL"]
     used = set()
     scored = []
+    # The board's events only reach the log when it is plugged in (CONNECT dumps them).
+    # A trial after the last CONNECT has no data yet; scoring it would read "nothing
+    # logged", which looks like a result (S2 P1, 2026-12-04: 29 activities).
+    connects = [x["wall"] for x in labels if x["text"] == "CONNECT"]
+    last_dump = max(connects) if connects else None
     for i, lab in enumerate(labels):
         if lab["text"] in fs.SESSION:
             continue
         r = {"text": lab["text"], "wall": lab["wall"], "excl": "", "check": []}
         b = lab["boot"]
+        if last_dump is not None and lab["wall"] > last_dump - 5:
+            r["excl"] = "after the last log dump: plug the wearable in"
+            scored.append(r)
+            continue
         if b is None or b not in start:
             r["excl"] = "no clock for this boot"
             scored.append(r)
