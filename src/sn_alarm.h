@@ -54,7 +54,8 @@ void sn_alarm_green_pressed(void);
 
 /* The root found no link good enough for voice (its CALL NO_VOICE, sent to the
  * wearable as reminder id 16): the alert stands but no call is coming. Ends
- * any alarm (IDLE) and plays NO_VOICE. For sn_remind (reminders branch). */
+ * any alarm (IDLE) and plays NO_VOICE. For sn_remind (reminders branch). Safe
+ * from any context, Bluetooth callbacks included (runs on the work queue). */
 void sn_alarm_no_voice(void);
 
 enum sn_alarm_state sn_alarm_state(void);

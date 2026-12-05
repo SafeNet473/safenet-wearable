@@ -365,7 +365,9 @@ void sn_alarm_green_pressed(void)
 	k_mutex_unlock(&lock);
 }
 
-void sn_alarm_no_voice(void)
+/* On the work queue: go_idle() sends HCI commands, and sn_remind may report
+ * from a Bluetooth callback. */
+static void no_voice_handler(struct k_work *w)
 {
 	k_mutex_lock(&lock, K_FOREVER);
 	if (st != SN_ALARM_IDLE) {
@@ -375,6 +377,12 @@ void sn_alarm_no_voice(void)
 	/* "Help has been told, but I can't connect a call here. Someone is coming." */
 	(void)sn_clips_play(SN_CLIP_NO_VOICE);
 	k_mutex_unlock(&lock);
+}
+static K_WORK_DEFINE(no_voice_work, no_voice_handler);
+
+void sn_alarm_no_voice(void)
+{
+	k_work_submit(&no_voice_work);
 }
 
 enum sn_alarm_state sn_alarm_state(void)
