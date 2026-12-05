@@ -22,7 +22,7 @@ LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 /* Halfway through a fall's grace: "press green if you're okay". */
 #define SN_FALL_REMIND_MS (SN_GRACE_FALL_MS / 2)
 
-/* At the grace end CALLING (about 2.4 s with the speaker's tail) plays before
+/* At the grace end CALLING (about 2.2 s with the speaker's tail) plays before
  * the call's decoder gets the speaker: both write the I2S from their own thread,
  * so they must not overlap. The root goes live on its own timer meanwhile and
  * only sends probes until the family answers, so this costs the call nothing.
@@ -161,7 +161,7 @@ static void go_live(void)
 	k_work_cancel_delayable(&grace_work);
 	k_work_cancel_delayable(&remind_work);
 	set_state(SN_ALARM_LIVE);
-	/* "No answer, so I'm calling for help now." */
+	/* "Calling for help now. Stay where you are." */
 	if (sn_clips_play(SN_CLIP_CALLING) == 0) {
 		call_pending = true;
 		calling_until = k_uptime_get() + CALLING_WAIT_MS;

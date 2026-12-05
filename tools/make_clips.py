@@ -21,7 +21,7 @@ The clips in the repo were made 2026-12-05 with Piper (en_US-lessac-medium,
   calibrated      "Calibrated."
   calib_failed    "Hold still with your arm down, then try again."
   fall_remind     "Press green if you're okay. Otherwise I'll call for help."
-  calling         "No answer, so I'm calling for help now."
+  calling         "Calling for help now. Stay where you are."
   no_voice        "Help has been told, but I can't connect a call here. Someone is coming."
   remind_meds     "Reminder: it's time to take your medicine."
   remind_phone    "Please check your phone. Your family is trying to reach you."

@@ -38,7 +38,7 @@ Spoken clips are LC3 in flash (`src/sn_clips_data.c`, made by
 | Fall confirmed (20 s countdown starts) | "It looks like you fell. If you're okay, press the green button." |
 | 10 s into a fall countdown | "Press green if you're okay. Otherwise I'll call for help." |
 | Red pressed (5 s countdown) | "Calling for help. Press green to cancel." |
-| Countdown over, or red during a fall countdown | "No answer, so I'm calling for help now." The call opens when this ends (3 s at most). |
+| Countdown over, or red during a fall countdown | "Calling for help now. Stay where you are." The call opens when this ends (3 s at most). |
 | Green during a countdown | "Okay, cancelled." |
 | The root found no usable voice link | "Help has been told, but I can't connect a call here. Someone is coming." (needs the reminders build) |
 
