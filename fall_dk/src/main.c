@@ -100,7 +100,8 @@ static K_WORK_DEFINE(save_work, save_work_handler);
 
 static void adv_work_handler(struct k_work *work)
 {
-	adv_mfg.conn_cnt = sys_cpu_to_le16(conn_cnt);
+	/* sn_adv_t no longer carries conn_cnt (remind_ack since 2026-12-05);
+	 * today's scan-only anchors never read it. Left at 0. */
 	adv_mfg.event_seq = sys_cpu_to_le16(event_seq);
 	adv_mfg.event_kind = event_kind | wear_flags;
 

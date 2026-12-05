@@ -50,6 +50,7 @@
 #include "sn_battery.h"
 #include "sn_batt_led.h"
 #include "sn_clips.h"
+#include "sn_remind.h"
 #include "fall_task.h"
 #include "fall_task.h"
 #include "event_log.h"
@@ -777,6 +778,10 @@ int main(void)
 	}
 	sn_clips_init(&io);
 	sn_beacon_start();
+	err = sn_remind_init(); /* after the beacon: the scan shares the radio with it */
+	if (err) {
+		LOG_ERR("reminders: %d", err);
+	}
 	(void)sn_battery_init(); /* -ENODEV on the breadboard: no battery data */
 	(void)sn_batt_led_init(); /* battery level on the LEDs; -ENODEV without them */
 	buttons_init();
