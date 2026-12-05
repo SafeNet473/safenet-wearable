@@ -256,7 +256,9 @@ static void decoder_thread(void *a, void *b, void *c)
 				}
 			} else if (voice_crypto_open(it->buf->data, it->buf->len, lc3) == 0) {
 				good = true;
-				play = true;
+				/* Not live yet: the speaker is still a clip's (sn_alarm's
+				 * CALLING), and only one thread may play. */
+				play = atomic_get(&live);
 			}
 		}
 		if (play) {

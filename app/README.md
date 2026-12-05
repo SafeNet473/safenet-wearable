@@ -12,8 +12,8 @@ Red = SOS (header B1), green = cancel (header B2). Every press is debounced
 
 | Action | When | What happens |
 |---|---|---|
-| Press **red** | any time | SOS: "calling for help", the call starts after 3 s unless cancelled. During a fall countdown it calls at once. |
-| Press **green** | fall countdown (13 s) or SOS countdown (3 s) | Cancels on the first press, says "cancelled". No call can start for the next 5 s. |
+| Press **red** | any time | SOS: "calling for help, press green to cancel", the call starts after 5 s unless cancelled. During a fall countdown it calls at once. |
+| Press **green** | fall countdown (20 s) or SOS countdown (5 s) | Cancels on the first press, says "okay, cancelled". No call can start for the next 5 s. |
 | Hold **green** 5 s | no alarm running | Calibrates "arm hanging" for the fall checks. Wear it and let the arm hang still. Says "calibrated" or "hold still with your arm down, then try again". |
 | Tap **green** 3 times | no alarm running | Recalibrates the wear sensor (below). |
 
@@ -27,6 +27,25 @@ The rules also keep the commands apart:
 - A green press during an alarm, and any green press up to 3 s after it, is
   never counted as a tap. Pressing cancel a few times can't start a
   recalibration.
+
+## Alarm prompts and timing
+
+Spoken clips are LC3 in flash (`src/sn_clips_data.c`, made by
+`tools/make_clips.py` from Piper TTS; the texts are listed there).
+
+| Moment | Says |
+|---|---|
+| Fall confirmed (20 s countdown starts) | "It looks like you fell. If you're okay, press the green button." |
+| 10 s into a fall countdown | "Press green if you're okay. Otherwise I'll call for help." |
+| Red pressed (5 s countdown) | "Calling for help. Press green to cancel." |
+| Countdown over, or red during a fall countdown | "No answer, so I'm calling for help now." The call opens when this ends (3 s at most). |
+| Green during a countdown | "Okay, cancelled." |
+| The root found no usable voice link | "Help has been told, but I can't connect a call here. Someone is coming." (needs the reminders build) |
+
+The root keeps the same countdowns (`SN_GRACE_FALL_MS`, `SN_GRACE_SOS_MS` in
+common) from the first alert it receives, so it ends a moment after the
+wearable. If no anchor ever links once the call is due, the wearable stays
+connectable with a fast beacon for 60 s (`SN_ALARM_RELINK_S`), then goes idle.
 
 ## Wear sensor (capacitive)
 
