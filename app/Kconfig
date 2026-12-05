@@ -69,11 +69,24 @@ config SN_VCC_ON_HIGH
 config SN_SPEAKER_ATTEN_DB
 	int "Speaker attenuation (dB)"
 	range 0 40
-	default 12
+	default 4
 	help
 	  The 0.2 W speaker and MAX98357A buzz at full scale: a -12 dBFS tone
 	  from the PC sounded like a buzzer while -24 dBFS was clean
 	  (2026-11-05). Applies to everything the speaker plays.
+	  6, was 12 (2026-11-23, PCB 91, PUI AS01508MS 8 ohm speaker, amp at
+	  3 dB gain): the fall prompt was clean at 6 and buzzed at 4-5, by ear,
+	  without the low-cut filter. 4 with the 500 Hz low-cut on (2 dB more
+	  before buzzing). Change it live with the ] / [ keys.
+
+config SN_SPEAKER_HPF_HZ
+	int "Speaker low-cut filter corner (Hz, 0 = off)"
+	range 0 2000
+	default 500
+	help
+	  2nd-order high-pass before the attenuation. The speaker is rated
+	  600 Hz-20 kHz; bass below that makes it buzz before it gets loud.
+	  The h key turns it off and on to compare.
 
 config DUPLEX_SPEAKER_PREFILL
 	int "Decoded frames queued before playback starts"
