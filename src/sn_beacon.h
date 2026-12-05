@@ -8,7 +8,8 @@
  *
  * Non-connectable by default. sn_alarm.h makes it connectable only during an
  * alarm, so nothing can connect to a wearable that hasn't raised one. Reminders
- * from the root would need another look at this; they aren't planned yet.
+ * from the root (sn_remind.h) need no connection: they arrive as anchor
+ * advertisements, and the beacon's remind_ack says which one was played.
  *
  * While a link is up the beacon stops, to give the radio to the call: roaming
  * is not a goal, and sn_calls.h pins the anchor. An alert burst still running
@@ -21,7 +22,7 @@
  * the root de-duplicates on the seq. It is persisted (settings) so it never goes
  * backwards across a reboot.
  *
- * sn_adv_t still has conn_cnt, which nothing needs once this is implemented. */
+ * sn_adv_t's old conn_cnt is now remind_ack (and a reserved 0 byte). */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -61,6 +62,10 @@ void sn_beacon_set_worn(bool worn);
 /* Battery reading (sn_battery.c): from the first call on, every advertisement
  * also carries it as Battery Service Data (safenet_proto.h, sn_batt_ad_t). */
 void sn_beacon_set_battery(const sn_batt_t *b);
+
+/* The seq of the reminder just played (sn_remind.h): advertised as
+ * sn_adv_t.remind_ack from now on, until the next one. */
+void sn_beacon_set_remind_ack(uint8_t seq);
 
 /* Advertising TX power, dBm; the controller picks the nearest level. */
 void sn_beacon_set_tx_power(int8_t dbm);
