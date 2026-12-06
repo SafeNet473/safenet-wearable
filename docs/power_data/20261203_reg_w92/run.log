@@ -1,0 +1,32 @@
+18:42:59 PPK2 open, output ON at 4200 mV
+18:43:00 arm 0 round 0 REG0_LDO+REG1_LDO (before (0, 0))
+18:44:15    mean 0.9537 clean 0.6822 (masked 14.3%) median 0.190 p10 0.180 max 63.0 mA, 90056 S/s
+18:44:15 arm 1 round 0 REG0_LDO+REG1_DCDC (before (0, 0))
+18:45:35    mean 0.5356 clean 0.5356 (masked 0.0%) median 0.189 p10 0.177 max 17.4 mA, 89859 S/s
+18:45:35 arm 2 round 0 REG0_DCDC+REG1_LDO (before (0, 1))
+18:46:55    mean 0.5970 clean 0.5970 (masked 0.0%) median 0.189 p10 0.180 max 19.8 mA, 90130 S/s
+18:46:55 arm 3 round 0 REG0_DCDC+REG1_DCDC (before (1, 0))
+18:48:12    mean 0.4836 clean 0.4836 (masked 0.0%) median 0.189 p10 0.180 max 16.2 mA, 90129 S/s
+18:48:13 arm 4 round 1 REG0_DCDC+REG1_DCDC (before (1, 1))
+18:49:33    mean 0.4815 clean 0.4815 (masked 0.0%) median 0.189 p10 0.179 max 16.9 mA, 89856 S/s
+18:49:34 arm 5 round 1 REG0_DCDC+REG1_LDO (before (1, 1))
+18:50:54    mean 0.5943 clean 0.5943 (masked 0.0%) median 0.189 p10 0.180 max 20.2 mA, 90116 S/s
+18:50:55 arm 6 round 1 REG0_LDO+REG1_DCDC (before (1, 0))
+18:52:15    mean 0.5366 clean 0.5366 (masked 0.0%) median 0.189 p10 0.178 max 17.4 mA, 89986 S/s
+18:52:15 arm 7 round 1 REG0_LDO+REG1_LDO (before (0, 1))
+18:53:32    mean 0.6896 clean 0.6896 (masked 0.0%) median 0.189 p10 0.179 max 22.8 mA, 90310 S/s
+18:53:32 arm 8 round 2 REG0_LDO+REG1_LDO (before (0, 0))
+18:54:47    mean 0.6866 clean 0.6866 (masked 0.0%) median 0.189 p10 0.179 max 22.9 mA, 90242 S/s
+18:54:47 arm 9 round 2 REG0_LDO+REG1_DCDC (before (0, 0))
+18:56:04    mean 0.5367 clean 0.5367 (masked 0.0%) median 0.189 p10 0.178 max 17.4 mA, 90240 S/s
+18:56:05 arm 10 round 2 REG0_DCDC+REG1_LDO (before (0, 1))
+18:57:22    mean 0.5954 clean 0.5954 (masked 0.0%) median 0.189 p10 0.180 max 19.8 mA, 90154 S/s
+18:57:22 arm 11 round 2 REG0_DCDC+REG1_DCDC (before (1, 0))
+18:58:42    mean 0.4827 clean 0.4827 (masked 0.0%) median 0.189 p10 0.179 max 16.9 mA, 90102 S/s
+18:58:42 restored REG0 LDO, REG1 LDO, SENSE_PWR high (before (1, 1))
+18:58:42 REG0_LDO+REG1_LDO      0.6861 mA (sd 0.0037, n=3)
+18:58:42 REG0_LDO+REG1_DCDC     0.5363 mA (sd 0.0006, n=3)
+18:58:42 REG0_DCDC+REG1_LDO     0.5956 mA (sd 0.0013, n=3)
+18:58:42 REG0_DCDC+REG1_DCDC    0.4826 mA (sd 0.0011, n=3)
+18:58:42 holding output ON until <stop file> exists
+19:03:09 done

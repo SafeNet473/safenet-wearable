@@ -1,0 +1,154 @@
+17:00:02 PPK2 open, output ON at 4200 mV
+17:00:02 arm 0 round 0 4200 mV REG0_LDO+REG1_LDO (before (0, 0))
+17:00:48    mean 2.9102 clean 0.8017 (masked 17.5%) median 0.194 p10 0.181 max 569.9 mA, 90798 S/s
+17:00:49 arm 1 round 0 4200 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:01:36    mean 0.6581 clean 0.6581 (masked 0.0%) median 0.193 p10 0.180 max 16.2 mA, 90992 S/s
+17:01:36 arm 2 round 0 4200 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:02:22    mean 0.6044 clean 0.6044 (masked 0.0%) median 0.193 p10 0.181 max 15.3 mA, 91059 S/s
+17:02:22 VBAT -> 4000 mV
+17:02:26 arm 3 round 0 4000 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:03:12    mean 0.8401 clean 0.8401 (masked 0.0%) median 0.193 p10 0.181 max 21.6 mA, 90622 S/s
+17:03:12 arm 4 round 0 4000 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:03:58    mean 0.6626 clean 0.6626 (masked 0.0%) median 0.192 p10 0.180 max 16.6 mA, 90606 S/s
+17:03:58 arm 5 round 0 4000 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:04:46    mean 0.6040 clean 0.6040 (masked 0.0%) median 0.193 p10 0.181 max 16.6 mA, 90601 S/s
+17:04:46 VBAT -> 3900 mV
+17:04:50 arm 6 round 0 3900 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:05:36    mean 0.8445 clean 0.8445 (masked 0.0%) median 0.193 p10 0.180 max 21.5 mA, 90875 S/s
+17:05:36 arm 7 round 0 3900 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:06:23    mean 0.6635 clean 0.6635 (masked 0.0%) median 0.192 p10 0.179 max 16.4 mA, 90573 S/s
+17:06:23 arm 8 round 0 3900 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:07:09    mean 0.6268 clean 0.6268 (masked 0.0%) median 0.193 p10 0.181 max 15.8 mA, 90671 S/s
+17:07:09 VBAT -> 3800 mV
+17:07:12 arm 9 round 0 3800 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:07:58    mean 0.8323 clean 0.8323 (masked 0.0%) median 0.194 p10 0.180 max 21.2 mA, 90890 S/s
+17:07:58 arm 10 round 0 3800 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:08:44    mean 0.6612 clean 0.6612 (masked 0.0%) median 0.193 p10 0.180 max 16.6 mA, 90750 S/s
+17:08:44 arm 11 round 0 3800 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:09:32    mean 0.6252 clean 0.6252 (masked 0.0%) median 0.193 p10 0.181 max 16.5 mA, 90680 S/s
+17:09:32 VBAT -> 3700 mV
+17:09:35 arm 12 round 0 3700 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:10:21    mean 0.8412 clean 0.8412 (masked 0.0%) median 0.194 p10 0.180 max 22.4 mA, 90683 S/s
+17:10:21 arm 13 round 0 3700 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:11:07    mean 0.6681 clean 0.6681 (masked 0.0%) median 0.193 p10 0.179 max 17.1 mA, 90856 S/s
+17:11:07 arm 14 round 0 3700 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:11:53    mean 0.6358 clean 0.6358 (masked 0.0%) median 0.193 p10 0.180 max 16.1 mA, 90652 S/s
+17:11:53 VBAT -> 3600 mV
+17:11:57 arm 15 round 0 3600 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:12:44    mean 0.8207 clean 0.8207 (masked 0.0%) median 0.193 p10 0.180 max 21.1 mA, 90788 S/s
+17:12:45 arm 16 round 0 3600 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:13:30    mean 0.6577 clean 0.6577 (masked 0.0%) median 0.193 p10 0.179 max 29.0 mA, 91084 S/s
+17:13:31 arm 17 round 0 3600 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:14:17    mean 0.6369 clean 0.6369 (masked 0.0%) median 0.193 p10 0.181 max 15.9 mA, 90958 S/s
+17:14:17 VBAT -> 3500 mV
+17:14:20 arm 18 round 0 3500 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:15:06    mean 0.8480 clean 0.8480 (masked 0.0%) median 0.193 p10 0.180 max 22.4 mA, 91261 S/s
+17:15:06 arm 19 round 0 3500 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:15:53    mean 0.6585 clean 0.6585 (masked 0.0%) median 0.192 p10 0.179 max 17.6 mA, 91121 S/s
+17:15:54 arm 20 round 0 3500 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:16:40    mean 0.6463 clean 0.6463 (masked 0.0%) median 0.193 p10 0.181 max 16.8 mA, 91245 S/s
+17:16:40 VBAT -> 3400 mV
+17:16:43 arm 21 round 0 3400 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:17:28    mean 0.8554 clean 0.8554 (masked 0.0%) median 0.194 p10 0.180 max 24.4 mA, 90696 S/s
+17:17:29 arm 22 round 0 3400 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:18:15    mean 0.6651 clean 0.6651 (masked 0.0%) median 0.192 p10 0.180 max 17.1 mA, 90745 S/s
+17:18:15 arm 23 round 0 3400 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:19:01    mean 0.6570 clean 0.6570 (masked 0.0%) median 0.193 p10 0.181 max 16.6 mA, 90680 S/s
+17:19:01 VBAT -> 3330 mV
+17:19:04 arm 24 round 0 3330 mV REG0_LDO+REG1_LDO (before (1, 1))
+17:19:50    mean 0.8476 clean 0.8476 (masked 0.0%) median 0.194 p10 0.179 max 19.6 mA, 90752 S/s
+17:19:50 arm 25 round 0 3330 mV REG0_LDO+REG1_DCDC (before (0, 0))
+17:20:36    mean 0.6676 clean 0.6676 (masked 0.0%) median 0.192 p10 0.179 max 17.6 mA, 90616 S/s
+17:20:36 arm 26 round 0 3330 mV REG0_DCDC+REG1_DCDC (before (0, 1))
+17:21:22    mean 0.6600 clean 0.6600 (masked 0.0%) median 0.193 p10 0.180 max 16.4 mA, 90695 S/s
+17:21:23 arm 27 round 1 3330 mV REG0_DCDC+REG1_DCDC (before (1, 1))
+17:22:08    mean 0.6360 clean 0.6360 (masked 0.0%) median 0.193 p10 0.180 max 16.6 mA, 90728 S/s
+17:22:09 arm 28 round 1 3330 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:22:54    mean 0.6665 clean 0.6665 (masked 0.0%) median 0.193 p10 0.179 max 16.9 mA, 91025 S/s
+17:22:55 arm 29 round 1 3330 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:23:40    mean 0.8383 clean 0.8383 (masked 0.0%) median 0.194 p10 0.180 max 21.3 mA, 90731 S/s
+17:23:40 VBAT -> 3400 mV
+17:23:44 arm 30 round 1 3400 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:24:29    mean 0.6386 clean 0.6386 (masked 0.0%) median 0.193 p10 0.180 max 16.3 mA, 90699 S/s
+17:24:29 arm 31 round 1 3400 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:25:15    mean 0.6696 clean 0.6696 (masked 0.0%) median 0.193 p10 0.180 max 17.5 mA, 90926 S/s
+17:25:15 arm 32 round 1 3400 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:26:03    mean 0.8314 clean 0.8314 (masked 0.0%) median 0.194 p10 0.180 max 22.7 mA, 90633 S/s
+17:26:03 VBAT -> 3500 mV
+17:26:07 arm 33 round 1 3500 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:26:53    mean 0.6476 clean 0.6476 (masked 0.0%) median 0.193 p10 0.181 max 16.0 mA, 90930 S/s
+17:26:53 arm 34 round 1 3500 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:27:41    mean 0.6661 clean 0.6661 (masked 0.0%) median 0.192 p10 0.180 max 17.3 mA, 91180 S/s
+17:27:42 arm 35 round 1 3500 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:28:27    mean 0.8343 clean 0.8343 (masked 0.0%) median 0.193 p10 0.180 max 21.4 mA, 90879 S/s
+17:28:27 VBAT -> 3600 mV
+17:28:31 arm 36 round 1 3600 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:29:17    mean 0.6345 clean 0.6345 (masked 0.0%) median 0.193 p10 0.180 max 16.0 mA, 90866 S/s
+17:29:17 arm 37 round 1 3600 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:30:03    mean 0.6694 clean 0.6694 (masked 0.0%) median 0.193 p10 0.180 max 17.1 mA, 90864 S/s
+17:30:03 arm 38 round 1 3600 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:30:51    mean 0.8411 clean 0.8411 (masked 0.0%) median 0.193 p10 0.180 max 20.9 mA, 90617 S/s
+17:30:51 VBAT -> 3700 mV
+17:30:54 arm 39 round 1 3700 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:31:41    mean 0.6268 clean 0.6268 (masked 0.0%) median 0.193 p10 0.181 max 16.5 mA, 90608 S/s
+17:31:41 arm 40 round 1 3700 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:32:27    mean 0.6662 clean 0.6662 (masked 0.0%) median 0.193 p10 0.179 max 16.9 mA, 90890 S/s
+17:32:27 arm 41 round 1 3700 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:33:13    mean 0.8487 clean 0.8487 (masked 0.0%) median 0.194 p10 0.180 max 22.4 mA, 90789 S/s
+17:33:13 VBAT -> 3800 mV
+17:33:16 arm 42 round 1 3800 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:34:02    mean 0.6329 clean 0.6329 (masked 0.0%) median 0.193 p10 0.180 max 15.6 mA, 90622 S/s
+17:34:02 arm 43 round 1 3800 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:34:49    mean 0.6609 clean 0.6609 (masked 0.0%) median 0.193 p10 0.180 max 17.2 mA, 90396 S/s
+17:34:49 arm 44 round 1 3800 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:35:36    mean 0.8397 clean 0.8397 (masked 0.0%) median 0.194 p10 0.180 max 22.6 mA, 90727 S/s
+17:35:36 VBAT -> 3900 mV
+17:35:40 arm 45 round 1 3900 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:36:26    mean 0.6074 clean 0.6074 (masked 0.0%) median 0.193 p10 0.181 max 15.2 mA, 90605 S/s
+17:36:26 arm 46 round 1 3900 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:37:12    mean 0.6797 clean 0.6797 (masked 0.0%) median 0.193 p10 0.179 max 16.6 mA, 90539 S/s
+17:37:12 arm 47 round 1 3900 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:37:58    mean 0.8520 clean 0.8520 (masked 0.0%) median 0.193 p10 0.180 max 21.6 mA, 90699 S/s
+17:37:58 VBAT -> 4000 mV
+17:38:01 arm 48 round 1 4000 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:38:48    mean 0.6264 clean 0.6264 (masked 0.0%) median 0.194 p10 0.181 max 15.1 mA, 90857 S/s
+17:38:48 arm 49 round 1 4000 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:39:36    mean 0.7060 clean 0.7060 (masked 0.0%) median 0.195 p10 0.180 max 38.7 mA, 90683 S/s
+17:39:36 arm 50 round 1 4000 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:40:22    mean 0.8869 clean 0.8869 (masked 0.0%) median 0.196 p10 0.181 max 19.4 mA, 90826 S/s
+17:40:22 VBAT -> 4200 mV
+17:40:25 arm 51 round 1 4200 mV REG0_DCDC+REG1_DCDC (before (0, 0))
+17:41:13    mean 0.6256 clean 0.6256 (masked 0.0%) median 0.194 p10 0.181 max 15.4 mA, 90833 S/s
+17:41:13 arm 52 round 1 4200 mV REG0_LDO+REG1_DCDC (before (1, 1))
+17:42:00    mean 0.7100 clean 0.7100 (masked 0.0%) median 0.195 p10 0.180 max 16.8 mA, 90532 S/s
+17:42:01 arm 53 round 1 4200 mV REG0_LDO+REG1_LDO (before (0, 1))
+17:42:50    mean 0.8874 clean 0.8874 (masked 0.0%) median 0.195 p10 0.180 max 20.2 mA, 90625 S/s
+17:42:51 restored REG0 LDO, REG1 LDO, SENSE_PWR high (before (0, 0))
+17:42:51 4200 mV REG0_LDO+REG1_LDO 0.8446 mA (sd 0.0606, n=2)
+17:42:51 4200 mV REG0_LDO+REG1_DCDC 0.6840 mA (sd 0.0367, n=2)
+17:42:51 4200 mV REG0_DCDC+REG1_DCDC 0.6150 mA (sd 0.0150, n=2)
+17:42:51 4000 mV REG0_LDO+REG1_LDO 0.8635 mA (sd 0.0331, n=2)
+17:42:51 4000 mV REG0_LDO+REG1_DCDC 0.6843 mA (sd 0.0307, n=2)
+17:42:51 4000 mV REG0_DCDC+REG1_DCDC 0.6152 mA (sd 0.0158, n=2)
+17:42:51 3900 mV REG0_LDO+REG1_LDO 0.8482 mA (sd 0.0053, n=2)
+17:42:51 3900 mV REG0_LDO+REG1_DCDC 0.6716 mA (sd 0.0115, n=2)
+17:42:51 3900 mV REG0_DCDC+REG1_DCDC 0.6171 mA (sd 0.0137, n=2)
+17:42:51 3800 mV REG0_LDO+REG1_LDO 0.8360 mA (sd 0.0052, n=2)
+17:42:51 3800 mV REG0_LDO+REG1_DCDC 0.6610 mA (sd 0.0002, n=2)
+17:42:51 3800 mV REG0_DCDC+REG1_DCDC 0.6291 mA (sd 0.0055, n=2)
+17:42:51 3700 mV REG0_LDO+REG1_LDO 0.8449 mA (sd 0.0053, n=2)
+17:42:51 3700 mV REG0_LDO+REG1_DCDC 0.6671 mA (sd 0.0014, n=2)
+17:42:51 3700 mV REG0_DCDC+REG1_DCDC 0.6313 mA (sd 0.0064, n=2)
+17:42:51 3600 mV REG0_LDO+REG1_LDO 0.8309 mA (sd 0.0144, n=2)
+17:42:51 3600 mV REG0_LDO+REG1_DCDC 0.6635 mA (sd 0.0082, n=2)
+17:42:51 3600 mV REG0_DCDC+REG1_DCDC 0.6357 mA (sd 0.0017, n=2)
+17:42:51 3500 mV REG0_LDO+REG1_LDO 0.8412 mA (sd 0.0097, n=2)
+17:42:51 3500 mV REG0_LDO+REG1_DCDC 0.6623 mA (sd 0.0053, n=2)
+17:42:51 3500 mV REG0_DCDC+REG1_DCDC 0.6469 mA (sd 0.0009, n=2)
+17:42:51 3400 mV REG0_LDO+REG1_LDO 0.8434 mA (sd 0.0170, n=2)
+17:42:51 3400 mV REG0_LDO+REG1_DCDC 0.6674 mA (sd 0.0032, n=2)
+17:42:51 3400 mV REG0_DCDC+REG1_DCDC 0.6478 mA (sd 0.0130, n=2)
+17:42:51 3330 mV REG0_LDO+REG1_LDO 0.8429 mA (sd 0.0065, n=2)
+17:42:51 3330 mV REG0_LDO+REG1_DCDC 0.6670 mA (sd 0.0008, n=2)
+17:42:51 3330 mV REG0_DCDC+REG1_DCDC 0.6480 mA (sd 0.0170, n=2)
+17:42:51 holding output ON until <stop file> exists

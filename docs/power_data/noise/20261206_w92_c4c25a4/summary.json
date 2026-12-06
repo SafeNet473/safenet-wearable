@@ -1,0 +1,218 @@
+{
+ "med_p2p_mg": {
+  "ax": 8.296,
+  "ay": 8.296,
+  "az": 8.783999999999999
+ },
+ "windows": 64,
+ "clean": 62,
+ "bump": 2,
+ "prompt": 0,
+ "per_config": {
+  "LDO/LDO": {
+   "press_noise": 1.5409591722482596,
+   "ax_noise": 1.1765287520531997,
+   "ay_noise": 1.1255828610508964,
+   "az_noise": 1.1890391109778282,
+   "temp_noise": 0.0025,
+   "n_clean": 15
+  },
+  "LDO/DCDC": {
+   "press_noise": 1.5040419022188176,
+   "ax_noise": 1.1765895868144391,
+   "ay_noise": 1.1391714130320099,
+   "az_noise": 1.2055341388474266,
+   "temp_noise": 0.0036514837167011074,
+   "n_clean": 16
+  },
+  "DCDC/LDO": {
+   "press_noise": 1.5281550793354743,
+   "ax_noise": 1.1727525290452467,
+   "ay_noise": 1.1301606326753915,
+   "az_noise": 1.2214940823197689,
+   "temp_noise": 0.0036514837167011074,
+   "n_clean": 15
+  },
+  "DCDC/DCDC": {
+   "press_noise": 1.5214834196205602,
+   "ax_noise": 1.1747486268727725,
+   "ay_noise": 1.1230798996160078,
+   "az_noise": 1.1962024864911602,
+   "temp_noise": 0.003298698042205855,
+   "n_clean": 16
+  }
+ },
+ "paired": {
+  "LDO/DCDC vs LDO/LDO": {
+   "press_noise_ratio": {
+    "median": 0.9877926230438921,
+    "n": 15,
+    "higher": 6,
+    "lower": 9
+   },
+   "ax_noise_ratio": {
+    "median": 0.9997231692142723,
+    "n": 15,
+    "higher": 7,
+    "lower": 8
+   },
+   "ay_noise_ratio": {
+    "median": 1.0133124753099367,
+    "n": 15,
+    "higher": 10,
+    "lower": 5
+   },
+   "az_noise_ratio": {
+    "median": 1.0049407293952008,
+    "n": 15,
+    "higher": 9,
+    "lower": 6
+   },
+   "temp_noise_ratio": {
+    "median": 1.2247448713915894,
+    "n": 13,
+    "higher": 9,
+    "lower": 4
+   },
+   "press_mean_diff": {
+    "median": -0.7547691385552753,
+    "n": 15,
+    "spread": 1.4003252600133944
+   },
+   "ax_mean_diff": {
+    "median": 0.028802176042063365,
+    "n": 15,
+    "spread": 0.06784428056144731
+   },
+   "ay_mean_diff": {
+    "median": 1.6027193680656637e-05,
+    "n": 15,
+    "spread": 0.0719772113212074
+   },
+   "az_mean_diff": {
+    "median": 0.003838202247152367,
+    "n": 15,
+    "spread": 0.06833117266279462
+   },
+   "temp_mean_diff": {
+    "median": 0.002500000000001279,
+    "n": 15,
+    "spread": 0.006941098578824816
+   }
+  },
+  "DCDC/LDO vs LDO/LDO": {
+   "press_noise_ratio": {
+    "median": 0.9920137345919156,
+    "n": 14,
+    "higher": 4,
+    "lower": 10
+   },
+   "ax_noise_ratio": {
+    "median": 0.992214080416367,
+    "n": 14,
+    "higher": 6,
+    "lower": 8
+   },
+   "ay_noise_ratio": {
+    "median": 1.0072183194800468,
+    "n": 14,
+    "higher": 8,
+    "lower": 6
+   },
+   "az_noise_ratio": {
+    "median": 1.0164645212383594,
+    "n": 14,
+    "higher": 10,
+    "lower": 4
+   },
+   "temp_noise_ratio": {
+    "median": 1.328627275431876,
+    "n": 12,
+    "higher": 9,
+    "lower": 3
+   },
+   "press_mean_diff": {
+    "median": -0.7339492558385246,
+    "n": 14,
+    "spread": 2.0581830161620656
+   },
+   "ax_mean_diff": {
+    "median": 0.035871086476106484,
+    "n": 14,
+    "spread": 0.07394959016502405
+   },
+   "ay_mean_diff": {
+    "median": 0.03329023248764429,
+    "n": 14,
+    "spread": 0.0768117043366167
+   },
+   "az_mean_diff": {
+    "median": -0.015188919197669293,
+    "n": 14,
+    "spread": 0.08377979138919088
+   },
+   "temp_mean_diff": {
+    "median": -0.002095588235293988,
+    "n": 14,
+    "spread": 0.012856851338640996
+   }
+  },
+  "DCDC/DCDC vs LDO/LDO": {
+   "press_noise_ratio": {
+    "median": 0.9859064018288968,
+    "n": 15,
+    "higher": 7,
+    "lower": 8
+   },
+   "ax_noise_ratio": {
+    "median": 1.0038795764332369,
+    "n": 15,
+    "higher": 8,
+    "lower": 7
+   },
+   "ay_noise_ratio": {
+    "median": 1.0100196491539915,
+    "n": 15,
+    "higher": 9,
+    "lower": 6
+   },
+   "az_noise_ratio": {
+    "median": 1.0016867303075154,
+    "n": 15,
+    "higher": 8,
+    "lower": 7
+   },
+   "temp_noise_ratio": {
+    "median": 0.8164965809277261,
+    "n": 13,
+    "higher": 5,
+    "lower": 8
+   },
+   "press_mean_diff": {
+    "median": -0.6843131648492999,
+    "n": 15,
+    "spread": 2.8911810010291554
+   },
+   "ax_mean_diff": {
+    "median": -0.010655735047123471,
+    "n": 15,
+    "spread": 0.08764142909248754
+   },
+   "ay_mean_diff": {
+    "median": -0.024494044429332007,
+    "n": 15,
+    "spread": 0.07084218281689876
+   },
+   "az_mean_diff": {
+    "median": 0.03360903562520434,
+    "n": 15,
+    "spread": 0.08916385298988105
+   },
+   "temp_mean_diff": {
+    "median": -0.009374999999998579,
+    "n": 15,
+    "spread": 0.017984763364675423
+   }
+  }
+ }
+}

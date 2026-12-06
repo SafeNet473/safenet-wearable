@@ -1,0 +1,74 @@
+16:32:13 lead-in: SENSE_PWR low, LDO/LDO, 40 s
+16:33:03 win  0 r 0 LDO/LDO   n_acc=1885 press_noise=1.457 Pa ax/ay/az noise=1.148/1.141/1.236 mg p-p=8/9/10
+16:33:12 win  1 r 0 LDO/DCDC  n_acc=1779 press_noise=1.553 Pa ax/ay/az noise=1.226/1.225/1.219 mg p-p=14/20/10
+16:33:21 win  2 r 0 DCDC/LDO  n_acc=1781 press_noise=1.574 Pa ax/ay/az noise=1.192/1.110/1.227 mg p-p=8/8/11
+16:33:29 win  3 r 0 DCDC/DCDC n_acc=1779 press_noise=1.493 Pa ax/ay/az noise=1.207/1.142/1.232 mg p-p=12/14/9
+16:33:38 win  4 r 1 DCDC/DCDC n_acc=1886 press_noise=1.235 Pa ax/ay/az noise=1.187/1.120/1.274 mg p-p=9/7/9
+16:33:47 win  5 r 1 DCDC/LDO  n_acc=1782 press_noise=1.417 Pa ax/ay/az noise=1.229/1.151/1.674 mg p-p=10/9/31
+16:33:55 win  6 r 1 LDO/DCDC  n_acc=1780 press_noise=1.315 Pa ax/ay/az noise=1.175/1.133/1.213 mg p-p=7/7/9
+16:34:04 win  7 r 1 LDO/LDO   n_acc=1884 press_noise=1.256 Pa ax/ay/az noise=1.177/1.101/1.221 mg p-p=8/7/10
+16:34:13 win  8 r 2 LDO/LDO   n_acc=1779 press_noise=1.295 Pa ax/ay/az noise=1.191/1.134/1.181 mg p-p=8/9/8
+16:34:21 win  9 r 2 LDO/DCDC  n_acc=1782 press_noise=1.308 Pa ax/ay/az noise=1.191/1.131/1.204 mg p-p=8/8/8
+16:34:30 win 10 r 2 DCDC/LDO  n_acc=1781 press_noise=1.281 Pa ax/ay/az noise=1.173/1.144/1.214 mg p-p=8/8/8
+16:34:39 win 11 r 2 DCDC/DCDC n_acc=1780 press_noise=1.299 Pa ax/ay/az noise=1.144/1.167/1.193 mg p-p=8/8/8
+16:34:47 win 12 r 3 DCDC/DCDC n_acc=1779 press_noise=1.277 Pa ax/ay/az noise=1.160/1.128/1.244 mg p-p=7/8/8
+16:34:56 win 13 r 3 DCDC/LDO  n_acc=1780 press_noise=1.282 Pa ax/ay/az noise=1.193/1.158/1.248 mg p-p=8/8/8
+16:35:04 win 14 r 3 LDO/DCDC  n_acc=1779 press_noise=1.319 Pa ax/ay/az noise=1.216/1.202/1.299 mg p-p=19/22/12
+16:35:13 win 15 r 3 LDO/LDO   n_acc=1782 press_noise=1.551 Pa ax/ay/az noise=1.186/1.159/1.217 mg p-p=8/12/9
+16:35:22 win 16 r 4 LDO/LDO   n_acc=1884 press_noise=1.572 Pa ax/ay/az noise=1.171/1.121/1.189 mg p-p=8/16/8
+16:35:31 win 17 r 4 LDO/DCDC  n_acc=1782 press_noise=1.558 Pa ax/ay/az noise=1.212/1.166/1.146 mg p-p=8/8/9
+16:35:39 win 18 r 4 DCDC/LDO  n_acc=1780 press_noise=1.495 Pa ax/ay/az noise=1.164/1.128/1.221 mg p-p=8/8/7
+16:35:48 win 19 r 4 DCDC/DCDC n_acc=1780 press_noise=1.511 Pa ax/ay/az noise=1.188/1.112/1.222 mg p-p=8/9/7
+16:35:57 win 20 r 5 DCDC/DCDC n_acc=1884 press_noise=1.535 Pa ax/ay/az noise=1.208/1.169/1.184 mg p-p=8/9/8
+16:36:06 win 21 r 5 DCDC/LDO  n_acc=1781 press_noise=1.512 Pa ax/ay/az noise=1.521/1.160/1.286 mg p-p=22/12/12
+16:36:14 win 22 r 5 LDO/DCDC  n_acc=1782 press_noise=1.568 Pa ax/ay/az noise=1.185/1.101/1.221 mg p-p=10/9/9
+16:36:23 win 23 r 5 LDO/LDO   n_acc=1782 press_noise=1.513 Pa ax/ay/az noise=1.140/1.126/1.182 mg p-p=10/8/8
+16:36:31 win 24 r 6 LDO/LDO   n_acc=1780 press_noise=1.543 Pa ax/ay/az noise=1.173/1.109/1.165 mg p-p=8/8/9
+16:36:40 win 25 r 6 LDO/DCDC  n_acc=1780 press_noise=1.550 Pa ax/ay/az noise=1.162/1.189/1.171 mg p-p=9/8/9
+16:36:49 win 26 r 6 DCDC/LDO  n_acc=1782 press_noise=1.558 Pa ax/ay/az noise=1.185/1.096/1.251 mg p-p=10/8/8
+16:36:57 win 27 r 6 DCDC/DCDC n_acc=1781 press_noise=1.521 Pa ax/ay/az noise=1.199/1.123/1.153 mg p-p=8/8/8
+16:37:06 win 28 r 7 DCDC/DCDC n_acc=1884 press_noise=1.551 Pa ax/ay/az noise=1.160/1.109/1.227 mg p-p=8/7/9
+16:37:15 win 29 r 7 DCDC/LDO  n_acc=1780 press_noise=1.531 Pa ax/ay/az noise=1.162/1.130/1.226 mg p-p=8/8/8
+16:37:24 win 30 r 7 LDO/DCDC  n_acc=1780 press_noise=1.502 Pa ax/ay/az noise=1.181/1.147/1.161 mg p-p=9/9/9
+16:37:32 win 31 r 7 LDO/LDO   n_acc=1885 press_noise=1.541 Pa ax/ay/az noise=1.225/1.132/1.192 mg p-p=9/8/9
+16:37:41 win 32 r 8 LDO/LDO   n_acc=1886 press_noise=1.532 Pa ax/ay/az noise=1.194/1.151/1.210 mg p-p=10/8/10
+16:37:50 win 33 r 8 LDO/DCDC  n_acc=1780 press_noise=1.493 Pa ax/ay/az noise=1.163/1.142/1.212 mg p-p=9/8/9
+16:37:59 win 34 r 8 DCDC/LDO  n_acc=1781 press_noise=1.577 Pa ax/ay/az noise=1.164/1.129/1.184 mg p-p=8/9/8
+16:38:07 win 35 r 8 DCDC/DCDC n_acc=1779 press_noise=1.494 Pa ax/ay/az noise=1.169/1.109/1.199 mg p-p=7/7/8
+16:38:16 win 36 r 9 DCDC/DCDC n_acc=1884 press_noise=1.580 Pa ax/ay/az noise=1.141/1.123/1.200 mg p-p=10/7/9
+16:38:25 win 37 r 9 DCDC/LDO  n_acc=1780 press_noise=1.504 Pa ax/ay/az noise=1.157/1.123/1.189 mg p-p=8/8/8
+16:38:33 win 38 r 9 LDO/DCDC  n_acc=1780 press_noise=1.493 Pa ax/ay/az noise=1.217/1.216/1.208 mg p-p=15/24/9
+16:38:42 win 39 r 9 LDO/LDO   n_acc=1780 press_noise=1.528 Pa ax/ay/az noise=1.206/1.112/1.188 mg p-p=8/8/8
+16:38:51 win 40 r10 LDO/LDO   n_acc=1884 press_noise=1.547 Pa ax/ay/az noise=1.190/1.138/1.198 mg p-p=8/8/10
+16:39:00 win 41 r10 LDO/DCDC  n_acc=1782 press_noise=1.584 Pa ax/ay/az noise=1.166/1.136/1.194 mg p-p=8/9/14
+16:39:08 win 42 r10 DCDC/LDO  n_acc=1781 press_noise=1.533 Pa ax/ay/az noise=1.177/1.159/1.207 mg p-p=10/14/8
+16:39:17 win 43 r10 DCDC/DCDC n_acc=1780 press_noise=1.568 Pa ax/ay/az noise=1.185/1.170/1.178 mg p-p=8/9/9
+16:39:26 win 44 r11 DCDC/DCDC n_acc=1884 press_noise=1.521 Pa ax/ay/az noise=1.167/1.144/1.129 mg p-p=9/10/10
+16:39:35 win 45 r11 DCDC/LDO  n_acc=1780 press_noise=1.567 Pa ax/ay/az noise=1.174/1.139/1.169 mg p-p=8/8/8
+16:39:43 win 46 r11 LDO/DCDC  n_acc=1781 press_noise=1.538 Pa ax/ay/az noise=1.148/1.110/1.201 mg p-p=10/9/9
+16:39:52 win 47 r11 LDO/LDO   n_acc=1780 press_noise=1.575 Pa ax/ay/az noise=1.141/1.091/1.177 mg p-p=8/8/9
+16:40:01 win 48 r12 LDO/LDO   n_acc=1882 press_noise=1.468 Pa ax/ay/az noise=2.553/1.376/6.052 mg p-p=61/27/177
+16:40:10 win 49 r12 LDO/DCDC  n_acc=1780 press_noise=1.498 Pa ax/ay/az noise=1.176/1.182/1.173 mg p-p=8/8/8
+16:40:18 win 50 r12 DCDC/LDO  n_acc=1780 press_noise=1.507 Pa ax/ay/az noise=1.175/1.142/1.223 mg p-p=8/8/9
+16:40:27 win 51 r12 DCDC/DCDC n_acc=1779 press_noise=1.598 Pa ax/ay/az noise=1.145/1.116/1.178 mg p-p=8/9/10
+16:40:36 win 52 r13 DCDC/DCDC n_acc=1884 press_noise=1.522 Pa ax/ay/az noise=1.181/1.112/1.155 mg p-p=9/8/8
+16:40:45 win 53 r13 DCDC/LDO  n_acc=1780 press_noise=1.529 Pa ax/ay/az noise=1.170/1.133/1.223 mg p-p=8/8/9
+16:40:53 win 54 r13 LDO/DCDC  n_acc=1778 press_noise=1.461 Pa ax/ay/az noise=1.178/1.129/1.221 mg p-p=7/8/9
+16:41:02 win 55 r13 LDO/LDO   n_acc=1781 press_noise=1.479 Pa ax/ay/az noise=1.181/1.115/1.170 mg p-p=9/8/9
+16:41:11 win 56 r14 LDO/LDO   n_acc=1885 press_noise=1.581 Pa ax/ay/az noise=1.153/1.112/1.182 mg p-p=9/8/10
+16:41:20 win 57 r14 LDO/DCDC  n_acc=1779 press_noise=1.506 Pa ax/ay/az noise=1.166/1.114/1.250 mg p-p=8/8/9
+16:41:28 win 58 r14 DCDC/LDO  n_acc=1781 press_noise=1.528 Pa ax/ay/az noise=1.154/1.127/1.190 mg p-p=10/8/9
+16:41:37 win 59 r14 DCDC/DCDC n_acc=1779 press_noise=1.552 Pa ax/ay/az noise=1.158/1.125/1.215 mg p-p=8/8/8
+16:41:46 win 60 r15 DCDC/DCDC n_acc=1885 press_noise=1.541 Pa ax/ay/az noise=1.193/1.123/1.174 mg p-p=8/8/9
+16:41:54 win 61 r15 DCDC/LDO  n_acc=1779 press_noise=1.510 Pa ax/ay/az noise=1.149/1.082/1.167 mg p-p=8/8/8
+16:42:03 win 62 r15 LDO/DCDC  n_acc=1781 press_noise=1.527 Pa ax/ay/az noise=1.139/1.115/1.191 mg p-p=7/7/9
+16:42:12 win 63 r15 LDO/LDO   n_acc=1780 press_noise=1.565 Pa ax/ay/az noise=1.170/1.144/1.212 mg p-p=7/8/8
+16:42:12 restored LDO/LDO, SENSE_PWR high
+16:42:12 windows 64, clean 62 (bump 2, prompt 0); median p-p mg {'ax': 8.3, 'ay': 8.3, 'az': 8.8}
+16:42:12 LDO/LDO   n=15  press 1.541 Pa  ax/ay/az 1.177/1.126/1.189 mg
+16:42:12 LDO/DCDC  n=16  press 1.504 Pa  ax/ay/az 1.177/1.139/1.206 mg
+16:42:12 DCDC/LDO  n=15  press 1.528 Pa  ax/ay/az 1.173/1.130/1.221 mg
+16:42:12 DCDC/DCDC n=16  press 1.521 Pa  ax/ay/az 1.175/1.123/1.196 mg
+16:42:12 LDO/DCDC vs LDO/LDO: noise ratio press 0.988(6+/9-) ax 1.000(7+/8-) ay 1.013(10+/5-) az 1.005(9+/6-) | offset press -0.75 Pa, az 0.00 mg, temp 0.003 C
+16:42:12 DCDC/LDO vs LDO/LDO: noise ratio press 0.992(4+/10-) ax 0.992(6+/8-) ay 1.007(8+/6-) az 1.016(10+/4-) | offset press -0.73 Pa, az -0.02 mg, temp -0.002 C
+16:42:12 DCDC/DCDC vs LDO/LDO: noise ratio press 0.986(7+/8-) ax 1.004(8+/7-) ay 1.010(9+/6-) az 1.002(8+/7-) | offset press -0.68 Pa, az 0.03 mg, temp -0.009 C
