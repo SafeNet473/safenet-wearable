@@ -78,7 +78,7 @@ good to ±3–5 %. The characterization runs measured 340–380 mAh usable; if t
 
 ### Sensor noise and offset vs regulator mode
 
-Firmware hook `CONFIG_SN_NOISETEST` (branch `noisetest`, off by default) keeps running statistics
+Firmware hook `CONFIG_SN_NOISETEST` (`src/sn_noisetest.h`, off by default; byte-identical image when off) keeps running statistics
 of the raw samples in RAM, read over SWD. 16 rounds × 4 configs × 8 s windows, interleaved; windows
 with a mechanical bump (accelerometer p-p > 3× median) or a prompt dropped: 62 of 64 clean.
 Noise = successive-difference sigma (immune to drift).
