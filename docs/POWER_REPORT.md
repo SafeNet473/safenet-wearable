@@ -105,7 +105,9 @@ alike, the probe's own noise floor. Not a ripple characterization.
   stage that booted on DC/DC goes to LDO; back to DC/DC when the alarm ends. A silent fall
   CANDIDATE stays on DC/DC (most are rejected). `CONFIG_SN_ALARM_REG_LDO=n` disables the switching.
 - Checked on 92: after boot DCDCEN0 = DCDCEN = 1, idle ~0.6 mA with the touch IC on.
-- **Not yet checked**: both registers read 0 during a grace and a call, and call audio on DC/DC→LDO.
+- Checked on 92 (2026-12-06, SOS simulated over SWD by pulling the unpopulated button pins low): 1 s
+  into the SOS grace DCDCEN0 = DCDCEN = 0 (LDO); after a green cancel both back to 1.
+- **Not yet checked**: a LIVE call on LDO and its audio.
 
 ## Pitfalls found
 
@@ -123,8 +125,10 @@ alike, the probe's own noise floor. Not a ripple characterization.
 
 ## Open items
 
-1. Check DCDCEN0/DCDCEN = 0 during a grace and a call, and back to 1 after (SOS + green cancel).
-2. Mic/call audio with the DC/DC→LDO switch (the only sensor not A/B'd).
+1. A real call: DCDCEN0/DCDCEN = 0 in LIVE, and the call's mic/speaker audio (the only part not A/B'd).
+2. **Voice prompts draw 34–47 mA (1 s mean) with 570–584 mA peaks at 4.2 V** since the speaker went to
+   0 dB (SOS prompt, 2026-12-06). The cell's maximum discharge is 640 mA; near empty, its resistance
+   could pull VBAT under the BQ25185's ~3.0 V cutoff. Test prompts at low VBAT.
 3. Absolute PPK2 vs DMM cross-check in one session, if a figure will be quoted externally.
 4. Board-to-board spread: only board 92 was measured.
 
