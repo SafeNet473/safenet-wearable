@@ -180,9 +180,11 @@ unless noted. One change per row, cumulative.
 Regulators, switched at run time over SWD (DCDCEN0/DCDCEN), idle: LDO/LDO 2.69
 mA, REG1 DC/DC +0.13 mA, REG0 DC/DC +1.48 mA. The REG1 row was confounded by the
 touch pin's pull-down (worn = +0.2 mA); re-measured 2026-11-18 with the touch
-state controlled, REG1 DC/DC is -0.15 mA (-20 % of 0.75 mA). REG1 is now DC/DC
-and REG0 stays LDO (board .dts). In an emergency (grace, call) the app puts REG1 back on LDO
-(sn_alarm.c, CONFIG_SN_ALARM_REG1_LDO).
+state controlled, REG1 DC/DC is -0.15 mA (-20 % of 0.75 mA). With the PPK2 on
+2026-12-06 (main c329714, docs/POWER_REPORT.md): REG1 DC/DC -0.17 mA, REG0 DC/DC -0.08 mA, both
+-0.22 mA (-30 % of 0.75 mA); the old REG0 +1.48 mA was not reproduced (older firmware). Both stages
+now boot on DC/DC (board .dts). In an emergency (grace, call) the app puts both back on LDO
+(sn_alarm.c, CONFIG_SN_ALARM_REG_LDO).
 
 Checked with the 104 watermark: bad_tags, bus_errors, overruns, queue_drops
 and irq_timeouts all 0; the detector took 2,080 samples and gave 2,000 per

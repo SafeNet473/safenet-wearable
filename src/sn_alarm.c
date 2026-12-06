@@ -41,22 +41,31 @@ static K_MUTEX_DEFINE(lock);
 static enum sn_alarm_state st;
 static uint8_t kind;
 static int8_t tx_override = INT8_MIN;
-static bool reg1_dcdc; /* the board booted REG1 on DC/DC (its devicetree) */
+/* Regulator stages the board booted on DC/DC (its devicetree): only those are
+ * ever switched. */
+static bool reg0_dcdc, reg1_dcdc;
 
 /* Lock held. Normal power for the idle beacon, boosted while an alarm runs.
- * REG1 runs on DC/DC, which saves 0.15 mA (-20 %) at idle, except in an
- * emergency: GRACE (confirmed fall, SOS, a call from the root) and LIVE run on
- * LDO, so the radio and mic see no switching noise while it matters. A silent
- * CANDIDATE stays on DC/DC: most are rejected, and switching there would be
- * churn. Boards that boot on LDO stay so. */
+ * REG0 and REG1 run on DC/DC, which saves 0.22 mA of 0.75 mA (-30 %) at idle
+ * (PPK2, wearable 92, 2026-12-06), except in an emergency: GRACE (confirmed
+ * fall, SOS, a call from the root) and LIVE run both on LDO, so the radio, mic
+ * and sensors see no switching noise while it matters. A silent CANDIDATE stays
+ * on DC/DC: most are rejected, and switching there would be churn. Stages that
+ * boot on LDO (Pro Micro, or a devicetree without them) stay so. */
 static void apply_power(void)
 {
-	if (IS_ENABLED(CONFIG_SN_ALARM_REG1_LDO) && reg1_dcdc) {
-		bool dcdc = st != SN_ALARM_GRACE && st != SN_ALARM_LIVE;
+	if (IS_ENABLED(CONFIG_SN_ALARM_REG_LDO)) {
+		bool emergency = st == SN_ALARM_GRACE || st == SN_ALARM_LIVE;
 
-		if (nrf_power_dcdcen_get(NRF_POWER) != dcdc) {
-			nrf_power_dcdcen_set(NRF_POWER, dcdc);
-			LOG_INF("REG1 %s", dcdc ? "DC/DC" : "LDO");
+#if NRF_POWER_HAS_DCDCEN_VDDH
+		if (reg0_dcdc && nrf_power_dcdcen_vddh_get(NRF_POWER) == emergency) {
+			nrf_power_dcdcen_vddh_set(NRF_POWER, !emergency);
+			LOG_INF("REG0 %s", emergency ? "LDO" : "DC/DC");
+		}
+#endif
+		if (reg1_dcdc && nrf_power_dcdcen_get(NRF_POWER) == emergency) {
+			nrf_power_dcdcen_set(NRF_POWER, !emergency);
+			LOG_INF("REG1 %s", emergency ? "LDO" : "DC/DC");
 		}
 	}
 
@@ -297,7 +306,12 @@ static void start_alarm(uint8_t k, uint32_t grace_ms)
 int sn_alarm_init(void)
 {
 	k_mutex_lock(&lock, K_FOREVER);
+#if NRF_POWER_HAS_DCDCEN_VDDH
+	reg0_dcdc = nrf_power_dcdcen_vddh_get(NRF_POWER);
+#endif
 	reg1_dcdc = nrf_power_dcdcen_get(NRF_POWER);
+	LOG_INF("regulators at boot: REG0 %s, REG1 %s", reg0_dcdc ? "DC/DC" : "LDO",
+		reg1_dcdc ? "DC/DC" : "LDO");
 	apply_power();
 	if (REMOTE_CALL) {
 		LOG_WRN("remote call test build: connectable while idle");

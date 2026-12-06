@@ -87,22 +87,30 @@
 	};
 };
 
-/* REG1 on DC/DC, REG0 on LDO, by measurement. The BMD-340 has DC/DC parts for
+/* REG0 and REG1 on DC/DC, by measurement. The BMD-340 has DC/DC parts for
  * REG0 and REG1 inside (UBX-19033353 section 3.3; these boards are AAD0,
- * nRF52840 rev 2). Switched at run time over SWD on VBAT 4.2 V:
- *   2026-11-18, wearable 93, idle, 60 s windows, alternating: REG1 DC/DC is
- *     -0.15 mA of 0.75 mA (-20 %); same with the touch IC off or on
- *     (-0.151 / -0.152 mA, every pair within 0.01 mA).
- *   2026-11-12, wearable #1: audio running REG1 DC/DC -0.47 mA; REG0 DC/DC
- *     +1.48 mA at idle and +0.99 mA with audio running, so REG0 stays LDO.
- *   (That day's "REG1 DC/DC +0.13 mA at idle" was confounded by the touch
- *   pin: worn drew 0.2 mA more through its pull-down, since removed.)
- * REG0 feeds only the nRF and VCC (IMU, barometer, mic, touch, pull-ups); the
+ * nRF52840 rev 2). Switched at run time over SWD, PPK2 on VBAT, wearable 92,
+ * main c329714, 2026-12-06 (docs/POWER_REPORT.md):
+ *   idle, touch IC off, 4.2 V: LDO/LDO 0.746 mA, REG1 DC/DC 0.574 (-23 %),
+ *     REG0 DC/DC 0.662 (-11 %), both 0.523 mA (-30 %).
+ *   VBAT 4.2 -> 3.33 V, touch IC on: both on DC/DC rises only 0.615 -> 0.648 mA
+ *     (the sleep floor doesn't go through the DC/DC); idle runtime on 320 mAh
+ *     15.8 days LDO/LDO, 20.0 REG1 DC/DC, 21.1 both.
+ *   Accelerometer and barometer noise and offset: no measurable change in any
+ *     mode (paired ratios within +-1.6 %, 62 interleaved 8 s windows).
+ * The 2026-11-12 "REG0 DC/DC +1.48 mA" was older firmware (audio always on,
+ * USBD holding the HF crystal); not reproduced. A REG0 DC/DC current A/B needs
+ * the debugger on SWD + GND only: a VDD-to-VDD link to the DK made REG0 DC/DC
+ * read ~19 mA (2026-12-06).
+ * REG0 feeds the nRF and VCC (IMU, barometer, mic, touch, pull-ups); the
  * MAX98357A is on VSYS, outside both regulators.
  * This is the boot and idle mode. In an emergency (confirmed fall, SOS or
- * call, until the alarm is over) the app switches REG1 to LDO (sn_alarm.c,
- * CONFIG_SN_ALARM_REG1_LDO), so DC/DC noise never meets a call.
- * Not checked with DC/DC on yet: advert RSSI/loss and IMU noise at idle. */
+ * call, until the alarm is over) the app switches both stages to LDO
+ * (sn_alarm.c, CONFIG_SN_ALARM_REG_LDO), so DC/DC noise never meets a call. */
+&reg0 {
+	status = "okay";
+};
+
 &reg1 {
 	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
 };
