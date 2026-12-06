@@ -14,6 +14,7 @@
 #include "barometer.h"
 #include "event_log.h"
 #include "sn_baro.h"
+#include "sn_noisetest.h"
 
 LOG_MODULE_REGISTER(baro, LOG_LEVEL_INF);
 
@@ -260,6 +261,11 @@ static void store_sample(const uint8_t *out, bool temp, int64_t now)
 		return;
 	}
 
+	sn_noisetest_add(SN_NT_PRESS, (int32_t)sys_get_le24(out)); /* bench builds only */
+	if (temp) {
+		sn_noisetest_add(SN_NT_TEMP, (int16_t)sys_get_le16(&out[3]));
+	}
+
 	struct sample s = { .t_ms = now, .height_m = hpa_to_height(hpa) };
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
@@ -377,6 +383,7 @@ static void drain_lps28_fifo(void)
 
 	if (i2c_burst_read_dt(&bus, LPS28_TEMP_OUT_L, t, sizeof(t)) == 0) {
 		stats.temp_c = (int16_t)sys_get_le16(t) / 100.0f;
+		sn_noisetest_add(SN_NT_TEMP, (int16_t)sys_get_le16(t)); /* bench builds only */
 	}
 	stats.fifo_batches++;
 	last_sample_ms = k_uptime_get();

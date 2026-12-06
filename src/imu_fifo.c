@@ -14,6 +14,7 @@
 #include "barometer.h"
 #include "imu_fifo.h"
 #include "sn_powertest.h"
+#include "sn_noisetest.h"
 
 #define FIFO_POLL_MS 10
 #define BAROMETER_POLL_MS 20
@@ -244,6 +245,7 @@ static int drain_fifo(void)
         /* Preserve the FIFO's raw representation until acquisition converts it. */
         for (int axis = 0; axis < 3; ++axis) {
             sample.xyz[axis] = (int16_t)sys_get_le16(&entry[1 + axis * 2]);
+            sn_noisetest_add(SN_NT_AX + axis, sample.xyz[axis]); /* bench builds only */
         }
         atomic_inc(&fifo_reads);
         if (k_msgq_put(&sample_queue, &sample, K_NO_WAIT) != 0) {
@@ -294,6 +296,7 @@ static void acquisition_thread(void *p1, void *p2, void *p3)
             barometer_poll();
         }
         sn_powertest_poll(); /* bench builds only: this thread owns the I2C bus */
+        sn_noisetest_poll(); /* bench builds only: clear request, before this batch */
         int drain_err = drain_fifo();
         if (use_irq && k_sem_count_get(&fifo_irq) > 0) {
             /* INT1 fired again while the drain ran (one long burst plus the

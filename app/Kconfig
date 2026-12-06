@@ -209,4 +209,13 @@ config SN_POWERTEST
 	  debugger writes to change IMU and barometer settings at run time
 	  for current measurements. Bench builds only.
 
+config SN_NOISETEST
+	bool "Bench noise test hook: sensor statistics over SWD"
+	help
+	  Adds sn_noisetest (src/sn_noisetest.h), a RAM block of running
+	  statistics (mean, variance, successive-difference noise, min/max)
+	  of the raw accelerometer, pressure and barometer temperature
+	  samples. A debugger clears it and reads it back, for A/B tests of
+	  supply noise (REG0/REG1 DC/DC vs LDO). Bench builds only.
+
 source "Kconfig.zephyr"

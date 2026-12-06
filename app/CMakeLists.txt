@@ -60,6 +60,10 @@ endif()
 if(CONFIG_SN_POWERTEST)
   target_sources(app PRIVATE ${W}/sn_powertest.c)
 endif()
+# Bench noise test hook (sensor statistics over SWD), never in a release build.
+if(CONFIG_SN_NOISETEST)
+  target_sources(app PRIVATE ${W}/sn_noisetest.c)
+endif()
 
 # Experimental single-precision fall detector (bench): every file that includes
 # the detector headers must agree on FallReal, so it is app-wide.
