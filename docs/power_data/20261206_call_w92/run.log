@@ -1,0 +1,7 @@
+18:08:43 before: REG0/REG1 DCDCEN (1, 1)
+18:08:48 SOS pressed (red) over SWD
+18:08:51 +2.9 s REG0/REG1 (0, 0)
+18:12:55 +247.7 s after: REG0/REG1 (1, 1)
+18:13:00 whole           252.7 s  mean    4.08 mA  peak    617 mA      1031 mC
+18:13:00 holding output ON until <stop file> exists
+18:13:22 done

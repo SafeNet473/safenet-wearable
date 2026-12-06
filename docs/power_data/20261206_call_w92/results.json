@@ -1,0 +1,84 @@
+{
+ "fs": 90365.82660720452,
+ "marks": {
+  "regs_before": [
+   1796598523.1638258,
+   [
+    1,
+    1
+   ]
+  ],
+  "t0": 1796598528.1639717,
+  "red": 1796598528.7349386,
+  "regs_grace": [
+   1796598531.025123,
+   [
+    0,
+    0
+   ]
+  ],
+  "regs_after": [
+   1796598775.820837,
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ "pi_bounds": {
+  "grace": null,
+  "live": null,
+  "ended": null
+ },
+ "phases": {
+  "pre_idle": null,
+  "sos_to_live": null,
+  "live": null,
+  "after_end_10s": null,
+  "whole": {
+   "s": 252.7,
+   "mean_mA": 4.081792410476328,
+   "peak_mA": 616.6123125,
+   "charge_mC": 1031.2933503839347
+  }
+ },
+ "phases_corrected": {
+  "idle before (5 s)": {
+   "s": 0.5,
+   "mean_mA": 0.6,
+   "peak_mA": 14,
+   "charge_mC": 0
+  },
+  "SOS prompt + grace": {
+   "s": 4.8,
+   "mean_mA": 21.35,
+   "peak_mA": 617,
+   "charge_mC": 103
+  },
+  "live, ringing": {
+   "s": 4.6,
+   "mean_mA": 30.53,
+   "peak_mA": 607,
+   "charge_mC": 140
+  },
+  "live, answered": {
+   "s": 63.5,
+   "mean_mA": 9.76,
+   "peak_mA": 129,
+   "charge_mC": 620
+  },
+  "after end (20 s)": {
+   "s": 20.0,
+   "mean_mA": 2.39,
+   "peak_mA": 560,
+   "charge_mC": 48
+  }
+ },
+ "pi_bounds_voice": {
+  "red": 1796598528.7349386,
+  "grace": 1796598528.551,
+  "live": 1796598533.554,
+  "answered": 1796598538.147,
+  "ended": 1796598601.68
+ }
+}

@@ -107,7 +107,21 @@ alike, the probe's own noise floor. Not a ripple characterization.
 - Checked on 92: after boot DCDCEN0 = DCDCEN = 1, idle ~0.6 mA with the touch IC on.
 - Checked on 92 (2026-12-06, SOS simulated over SWD by pulling the unpopulated button pins low): 1 s
   into the SOS grace DCDCEN0 = DCDCEN = 0 (LDO); after a green cancel both back to 1.
-- **Not yet checked**: a LIVE call on LDO and its audio.
+- Checked in real calls (2026-12-06): DCDCEN0 = DCDCEN = 0 during LIVE, both back to 1 after the call.
+
+## Calls and prompts (4.2 V, `dcdc` build, SOS over SWD, real call answered on a phone)
+
+| Phase | Time | Mean | Peak |
+|---|---|---|---|
+| SOS prompt + grace | 4.8 s | 21 mA | 617 mA |
+| Live, ringing ("calling" prompt) | 4.6 s | 31 mA | 607 mA |
+| Live, answered (talking) | 63.5 s | 9.8 mA | 129 mA |
+| After the call ends | 20 s | 2.4 mA | 560 mA |
+
+Whole event SOS → hang-up: 863 mC ≈ 0.24 mAh (0.075 % of 320 mAh); a call alone ≈ 30 h of talk on a full
+cell. Audio on the Pi: 0 undecryptable, 5-6 concealed frames per ~11k, mic −34 to −43 dBFS RMS.
+**Voice prompts peak at ~600 mA** since the speaker went to 0 dB; the cell's maximum discharge is 640 mA.
+Prompts at low VBAT were not tested (the low-VBAT run ran into a live call, see below).
 
 ## Pitfalls found
 
@@ -125,10 +139,12 @@ alike, the probe's own noise floor. Not a ripple characterization.
 
 ## Open items
 
-1. A real call: DCDCEN0/DCDCEN = 0 in LIVE, and the call's mic/speaker audio (the only part not A/B'd).
-2. **Voice prompts draw 34–47 mA (1 s mean) with 570–584 mA peaks at 4.2 V** since the speaker went to
-   0 dB (SOS prompt, 2026-12-06). The cell's maximum discharge is 640 mA; near empty, its resistance
-   could pull VBAT under the BQ25185's ~3.0 V cutoff. Test prompts at low VBAT.
+1. **Prompts at low VBAT**: ~600 mA peaks near empty could pull a real cell under the BQ25185's ~3.0 V
+   cutoff and reset the wearable mid-alarm. Test on a drained cell, or consider speaker attenuation.
+2. **A wearable-side cancel did not stop the root's call** (REMOTE_CALL test build): an SOS simulated over
+   SWD and cancelled 1.7 s later still went GRACE → LIVE on the root 5 s later and rang the site-wide
+   number for ~2 min. Check whether the cancel reaches the root on a normal build. Before any SOS/fall
+   test, point the wearable's contacts at a test number.
 3. Absolute PPK2 vs DMM cross-check in one session, if a figure will be quoted externally.
 4. Board-to-board spread: only board 92 was measured.
 
@@ -143,3 +159,4 @@ alike, the probe's own noise floor. Not a ripple characterization.
 | `20261206_reg_w92_c329714_swdonly/` | the valid c329714 rerun |
 | `20261206_vbat_sweep_w92/` | VBAT sweep 4.2–3.33 V, 3 configs, with `runtime.csv` |
 | `noise/20261206_w92_c4c25a4/` | sensor noise A/B, `windows.csv` per window |
+| `20261206_call_w92/` | real call: run log, Pi call events, phases in `results.json` |

@@ -1,0 +1,30 @@
+1796598528.551345 raspberrypi python3[1875]: call GRACE: stream 2, wearable 92, anchor 0
+1796598533.554094 raspberrypi python3[1875]: call LIVE: stream 2, wearable 92, anchor 1
+1796598533.554630 raspberrypi python3[1875]: phone: voice_numbers.txt: site list +***3937
+1796598533.554714 raspberrypi python3[1875]: phone: wearable 92 calls +***8990
+1796598533.774547 raspberrypi python3[1875]: phone: calling +***8990 (round 1)
+1796598534.975519 raspberrypi python3[1875]: live: from wearable 11180 frames (0 undecryptable, 5 concealed), to wearable 13504; mic mean -5, rms -36 dBFS, pinned 0.0%
+1796598535.930584 raspberrypi python3[1875]: phone: +***8990 ringing
+1796598538.146504 raspberrypi python3[1875]: phone: +***8990 in-progress
+1796598539.975863 raspberrypi python3[1875]: live: from wearable 11612 frames (0 undecryptable, 5 concealed), to wearable 14004; mic mean -5, rms -42 dBFS, pinned 0.0%
+1796598544.976243 raspberrypi python3[1875]: live: from wearable 12110 frames (0 undecryptable, 6 concealed), to wearable 14504; mic mean -4, rms -43 dBFS, pinned 0.0%
+1796598548.762702 raspberrypi baresip[1874]: call: answering call on line 1 from sip:+1**********@safenet-umich.sip.twilio.com with 200
+1796598548.833597 raspberrypi baresip[1874]: totem-001@safenet-umich.sip.twilio.com: Call established: sip:+1**********@safenet-umich.sip.twilio.com
+1796598548.857294 raspberrypi baresip[1874]: stream: incoming rtp for 'audio' established, receiving from 168.86.136.66:19176
+1796598549.976609 raspberrypi python3[1875]: live: from wearable 12612 frames (0 undecryptable, 6 concealed), to wearable 15004; mic mean -4, rms -43 dBFS, pinned 0.0%
+1796598554.976976 raspberrypi python3[1875]: live: from wearable 13110 frames (0 undecryptable, 6 concealed), to wearable 15504; mic mean -4, rms -34 dBFS, pinned 0.0%
+1796598555.673152 raspberrypi python3[1875]: call REPAIRING: stream 2, wearable 92, anchor 1
+1796598556.317123 raspberrypi python3[1875]: call LIVE: stream 2, wearable 92, anchor 1
+1796598559.977347 raspberrypi python3[1875]: live: from wearable 13494 frames (0 undecryptable, 6 concealed), to wearable 16004; mic mean -4, rms -33 dBFS, pinned 0.0%
+1796598564.977721 raspberrypi python3[1875]: live: from wearable 13996 frames (0 undecryptable, 6 concealed), to wearable 16504; mic mean -4, rms -42 dBFS, pinned 0.0%
+1796598569.978087 raspberrypi python3[1875]: live: from wearable 14496 frames (0 undecryptable, 6 concealed), to wearable 17004; mic mean -4, rms -42 dBFS, pinned 0.0%
+1796598574.978455 raspberrypi python3[1875]: live: from wearable 14996 frames (0 undecryptable, 6 concealed), to wearable 17504; mic mean -4, rms -36 dBFS, pinned 0.0%
+1796598579.978846 raspberrypi python3[1875]: live: from wearable 15496 frames (0 undecryptable, 6 concealed), to wearable 18004; mic mean -4, rms -41 dBFS, pinned 0.0%
+1796598584.980171 raspberrypi python3[1875]: live: from wearable 15996 frames (0 undecryptable, 6 concealed), to wearable 18504; mic mean -5, rms -41 dBFS, pinned 0.0%
+1796598589.980565 raspberrypi python3[1875]: live: from wearable 16496 frames (0 undecryptable, 6 concealed), to wearable 19004; mic mean -4, rms -43 dBFS, pinned 0.0%
+1796598594.980937 raspberrypi python3[1875]: live: from wearable 16996 frames (0 undecryptable, 6 concealed), to wearable 19504; mic mean -4, rms -43 dBFS, pinned 0.0%
+1796598599.981302 raspberrypi python3[1875]: live: from wearable 17494 frames (0 undecryptable, 6 concealed), to wearable 20004; mic mean -4, rms -42 dBFS, pinned 0.0%
+1796598601.067998 raspberrypi baresip[1874]: sip:totem-001-0x5555e7f66b50@35.3.24.17:5060: Call with sip:+1**********@safenet-umich.sip.twilio.com terminated (duration: 53 secs)
+1796598601.670046 raspberrypi python3[1875]: phone: +***8990 completed
+1796598601.670046 raspberrypi python3[1875]: phone: +***8990 hung up: ending the wearable's call
+1796598601.680131 raspberrypi python3[1875]: call ENDED: stream 2, wearable 92, anchor 0
