@@ -184,6 +184,18 @@ void sn_beacon_set_worn(bool worn)
 	}
 }
 
+void sn_beacon_set_remind_ack(uint8_t seq)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	bool changed = adv.remind_ack != seq;
+
+	adv.remind_ack = seq;
+	k_mutex_unlock(&lock);
+	if (changed) {
+		update();
+	}
+}
+
 void sn_beacon_set_tx_power(int8_t dbm)
 {
 	k_mutex_lock(&lock, K_FOREVER);

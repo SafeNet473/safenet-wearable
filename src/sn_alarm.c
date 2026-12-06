@@ -1,5 +1,9 @@
-/* Wearable alarm: see sn_alarm.h. A fall's grace plays the fall prompt
- * (sn_clips.h); an SOS grace is silent. */
+/* Wearable alarm: see sn_alarm.h. Spoken prompts (sn_clips.h):
+ *   fall grace   FALL_PROMPT at the start, FALL_REMIND at SN_FALL_REMIND_MS
+ *   SOS grace    SOS_PROMPT
+ *   grace end    CALLING, then the call takes the speaker (CALLING_WAIT_MS at most)
+ *   green        CANCELLED
+ *   no voice     NO_VOICE (sn_alarm_no_voice(), from the root's reminder 16) */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -14,6 +18,17 @@
 LOG_MODULE_REGISTER(sn_alarm, LOG_LEVEL_INF);
 
 #define RELINK_FAST_MS 10000
+
+/* Halfway through a fall's grace: "press green if you're okay". */
+#define SN_FALL_REMIND_MS (SN_GRACE_FALL_MS / 2)
+
+/* At the grace end CALLING (about 2.2 s with the speaker's tail) plays before
+ * the call's decoder gets the speaker: both write the I2S from their own thread,
+ * so they must not overlap. The root goes live on its own timer meanwhile and
+ * only sends probes until the family answers, so this costs the call nothing.
+ * Bounded, in case the clip hangs. */
+#define CALLING_WAIT_MS 3000
+#define CALLING_POLL_MS 50
 
 /* Test builds only (CONFIG_SN_REMOTE_CALL): stay connectable while idle and
  * answer a call the root starts ("call <id>" on the root console, or the
@@ -55,6 +70,12 @@ static void grace_handler(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(grace_work, grace_handler);
 static void relink_handler(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(relink_work, relink_handler);
+static void remind_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(remind_work, remind_handler);
+static void live_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(live_work, live_handler);
+static bool call_pending; /* LIVE, waiting for CALLING to end before sn_call_go_live() */
+static int64_t calling_until;
 
 /* After a green cancel the anchor still wants the stream until the root's
  * VOICE_CLOSE reaches it, a few hundred ms over the mesh, so it reconnects to
@@ -93,6 +114,9 @@ static void go_idle_ex(bool allow_call)
 {
 	k_work_cancel_delayable(&grace_work);
 	k_work_cancel_delayable(&relink_work);
+	k_work_cancel_delayable(&remind_work);
+	k_work_cancel_delayable(&live_work);
+	call_pending = false;
 	sn_clips_stop();
 	sn_call_reset();
 	sn_beacon_link(false);
@@ -115,18 +139,59 @@ static void log_marker(enum ev_kind k, float value)
 	event_log_add(k, value, 0.0f, none, EV_NO_STD, EV_NO_DROP, EV_NO_DROP, 0);
 }
 
-/* Lock held. */
-static void go_live(void)
+/* Lock held. CALLING is done (or took too long): open the mic and give the
+ * call the speaker. */
+static void call_go_live(void)
 {
-	log_marker(EV_LIVE, kind == SN_EVT_SOS ? 2.0f : 1.0f);
-	k_work_cancel_delayable(&grace_work);
+	call_pending = false;
+	k_work_cancel_delayable(&live_work);
 	sn_clips_stop(); /* the call has the speaker now */
 	sn_call_go_live();
-	set_state(SN_ALARM_LIVE);
 	if (sn_call_state() != SN_CALL_LIVE) {
 		/* No anchor yet: don't wait for one forever. */
 		k_work_reschedule(&relink_work, K_SECONDS(SN_ALARM_RELINK_S));
 	}
+}
+
+/* Lock held. LIVE at once (buttons stop counting); the call itself opens when
+ * CALLING has played. */
+static void go_live(void)
+{
+	log_marker(EV_LIVE, kind == SN_EVT_SOS ? 2.0f : 1.0f);
+	k_work_cancel_delayable(&grace_work);
+	k_work_cancel_delayable(&remind_work);
+	set_state(SN_ALARM_LIVE);
+	/* "Calling for help now. Stay where you are." */
+	if (sn_clips_play(SN_CLIP_CALLING) == 0) {
+		call_pending = true;
+		calling_until = k_uptime_get() + CALLING_WAIT_MS;
+		k_work_reschedule(&live_work, K_MSEC(CALLING_POLL_MS));
+	} else {
+		call_go_live();
+	}
+}
+
+static void live_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_LIVE && call_pending) {
+		if (sn_clips_playing() && k_uptime_get() < calling_until) {
+			k_work_reschedule(&live_work, K_MSEC(CALLING_POLL_MS));
+		} else {
+			call_go_live();
+		}
+	}
+	k_mutex_unlock(&lock);
+}
+
+static void remind_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st == SN_ALARM_GRACE && kind == SN_EVT_FALL) {
+		/* "Press green if you're okay. Otherwise I'll call for help." */
+		(void)sn_clips_play(SN_CLIP_FALL_REMIND);
+	}
+	k_mutex_unlock(&lock);
 }
 
 static void grace_handler(struct k_work *w)
@@ -204,8 +269,12 @@ static void start_alarm(uint8_t k, uint32_t grace_ms)
 	set_state(SN_ALARM_GRACE);
 	k_work_reschedule(&grace_work, K_MSEC(grace_ms));
 	if (k == SN_EVT_FALL) {
-		/* "Fall detected. If this is a false alarm, press the green button." */
+		/* "It looks like you fell. If you're okay, press the green button." */
 		(void)sn_clips_play(SN_CLIP_FALL_PROMPT);
+		k_work_reschedule(&remind_work, K_MSEC(SN_FALL_REMIND_MS));
+	} else {
+		/* "Calling for help. Press green to cancel." */
+		(void)sn_clips_play(SN_CLIP_SOS_PROMPT);
 	}
 }
 
@@ -291,8 +360,29 @@ void sn_alarm_green_pressed(void)
 		no_call_until = k_uptime_get() + CANCEL_HOLDOFF_MS;
 		go_idle_ex(false);
 		k_work_reschedule(&holdoff_work, K_MSEC(CANCEL_HOLDOFF_MS));
+		(void)sn_clips_play(SN_CLIP_CANCELLED); /* "Okay, cancelled." */
 	}
 	k_mutex_unlock(&lock);
+}
+
+/* On the work queue: go_idle() sends HCI commands, and sn_remind may report
+ * from a Bluetooth callback. */
+static void no_voice_handler(struct k_work *w)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (st != SN_ALARM_IDLE) {
+		LOG_WRN("no voice line: the alert stands, no call");
+		go_idle();
+	}
+	/* "Help has been told, but I can't connect a call here. Someone is coming." */
+	(void)sn_clips_play(SN_CLIP_NO_VOICE);
+	k_mutex_unlock(&lock);
+}
+static K_WORK_DEFINE(no_voice_work, no_voice_handler);
+
+void sn_alarm_no_voice(void)
+{
+	k_work_submit(&no_voice_work);
 }
 
 enum sn_alarm_state sn_alarm_state(void)

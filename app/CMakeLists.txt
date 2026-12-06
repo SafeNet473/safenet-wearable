@@ -51,6 +51,11 @@ if(CONFIG_SN_PERF_METRICS)
   target_sources(app PRIVATE ${W}/profile_metrics.c)
 endif()
 
+# Reminders from the root (src/sn_remind.h).
+if(CONFIG_SN_REMINDERS)
+  target_sources(app PRIVATE ${W}/sn_remind.c)
+endif()
+
 # Bench power test hook (sensor settings over SWD), never in a release build.
 if(CONFIG_SN_POWERTEST)
   target_sources(app PRIVATE ${W}/sn_powertest.c)

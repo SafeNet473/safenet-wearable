@@ -6,22 +6,23 @@
  *   IDLE       beacon slow, not connectable, audio off
  *   CANDIDATE  classifier said FALL, checks still running. Silent: fast beacon,
  *              audio powered. A rejection goes back to IDLE unheard.
- *   GRACE      fall confirmed (SN_GRACE_FALL_MS) or red (SN_GRACE_SOS_MS).
- *              Clip playing, connectable, mic off. An anchor may connect and
- *              probe. Green cancels. Red during a fall's grace goes straight to
- *              LIVE.
- *   LIVE       grace ran out: sn_call_go_live(), now or when a link arrives.
- *              Buttons do nothing. A lost link keeps it connectable with a fast
- *              beacon for SN_ALARM_RELINK_S; SN_CALL_ENDED returns to IDLE.
+ *   GRACE      fall confirmed (SN_GRACE_FALL_MS, 20 s: FALL_PROMPT, then
+ *              FALL_REMIND at 10 s) or red (SN_GRACE_SOS_MS, 5 s: SOS_PROMPT).
+ *              Connectable, mic off. An anchor may connect and probe. Green
+ *              cancels. Red during a fall's grace goes straight to LIVE.
+ *   LIVE       grace ran out: CALLING plays (3 s at most), then
+ *              sn_call_go_live(), now or when a link arrives. Buttons do
+ *              nothing. With no link, or a lost one, it stays connectable with
+ *              a fast beacon for SN_ALARM_RELINK_S, then gives up (IDLE);
+ *              SN_CALL_ENDED returns to IDLE at once.
  *
  * Green cancels: sn_beacon_event(SN_EVT_CANCEL), sn_call_reset(), clip stopped,
- * not connectable, IDLE. The dropped link and the beacon both reach the root.
+ * not connectable, IDLE, then CANCELLED plays. The dropped link and the beacon
+ * both reach the root.
  *
  * The fall detector is paused from GRACE until IDLE: a second fall adds nothing
  * and a call needs the CPU. That also covers SN_FALL_REPEAT_S during the alarm.
- *
- * First version: buttons only, with no fall entry points and no clips, so the
- * grace period is silent. Falls and clips need no change to the rest of the path. */
+ */
 #include <stdint.h>
 
 #include "sn_call.h"
@@ -50,6 +51,12 @@ void sn_alarm_fall_confirmed(void);
 /* One press each. Setup sequences, when they exist, are handled before these. */
 void sn_alarm_red_pressed(void);
 void sn_alarm_green_pressed(void);
+
+/* The root found no link good enough for voice (its CALL NO_VOICE, sent to the
+ * wearable as reminder id 16): the alert stands but no call is coming. Ends
+ * any alarm (IDLE) and plays NO_VOICE. For sn_remind (reminders branch). Safe
+ * from any context, Bluetooth callbacks included (runs on the work queue). */
+void sn_alarm_no_voice(void);
 
 enum sn_alarm_state sn_alarm_state(void);
 

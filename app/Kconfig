@@ -30,7 +30,8 @@ config SN_BATT_LED
 	default y
 	help
 	  Charging: red + green (yellow). Full: green. On battery: a green
-	  flash, or a red one when low. Charger fault: red blinking. Only on
+	  flash, or a red one when low. Charger fault: red blinking. On USB but
+	  not set up by the hub yet (sn_prov): red and green alternating. Only on
 	  boards with a battery monitor and LEDs (the PCB). See sn_batt_led.h.
 
 config SN_BATT_LED_LOW_PCT
@@ -68,11 +69,26 @@ config SN_VCC_ON_HIGH
 config SN_SPEAKER_ATTEN_DB
 	int "Speaker attenuation (dB)"
 	range 0 40
-	default 12
+	default 0
 	help
 	  The 0.2 W speaker and MAX98357A buzz at full scale: a -12 dBFS tone
 	  from the PC sounded like a buzzer while -24 dBFS was clean
 	  (2026-11-05). Applies to everything the speaker plays.
+	  6, was 12 (2026-11-23, PCB 91, PUI AS01508MS 8 ohm speaker, amp at
+	  3 dB gain): the fall prompt was clean at 6 and buzzed at 4-5, by ear,
+	  without the low-cut filter. 4 with the 500 Hz low-cut on (2 dB more
+	  before buzzing). 0 since 2026-12-05: R12 is removed on every PCB
+	  (amp at 9 dB gain) and the 500 Hz low-cut keeps it clean at 0 by ear.
+	  Change it live with the ] / [ keys.
+
+config SN_SPEAKER_HPF_HZ
+	int "Speaker low-cut filter corner (Hz, 0 = off)"
+	range 0 2000
+	default 500
+	help
+	  2nd-order high-pass before the attenuation. The speaker is rated
+	  600 Hz-20 kHz; bass below that makes it buzz before it gets loud.
+	  The h key turns it off and on to compare.
 
 config DUPLEX_SPEAKER_PREFILL
 	int "Decoded frames queued before playback starts"
@@ -136,6 +152,39 @@ config SN_REMOTE_CALL
 	  the root opens (root console "call <id>", or the dashboard's Call
 	  button) runs an SOS grace and then goes live, with no alert raised.
 	  Leave off in anything worn for real.
+
+config SN_REMINDERS
+	bool "Reminders from the root (nurse dashboard, NO_VOICE)"
+	default y
+	select BT_OBSERVER
+	select BT_SCAN_WITH_IDENTITY
+	help
+	  A duty-cycled passive scan for the anchors' reminder advertisements;
+	  a reminder for this wearable plays its clip (src/sn_remind.h). Costs
+	  about 50-90 uA on average with the defaults (docs/REMINDERS.md). Off:
+	  no scanning at all, the beacon's remind_ack stays 0, and the root
+	  reports REMINDFAIL for this wearable after 60 s.
+	  BT_SCAN_WITH_IDENTITY: without it, a scan started while the beacon is
+	  off (during a call) sets a private random address, and the beacon then
+	  can't restart on its identity address while the scan runs.
+
+config SN_REMIND_SCAN_WINDOW_MS
+	int "Reminder scan window while idle (ms)"
+	depends on SN_REMINDERS
+	range 3 10240
+	default 30
+	help
+	  Anchors advertise a reminder every 20-30 ms, so 30 ms nearly always
+	  holds one. Radio on time = window / interval.
+
+config SN_REMIND_SCAN_INTERVAL_MS
+	int "Reminder scan interval while idle (ms)"
+	depends on SN_REMINDERS
+	range 100 10240
+	default 4000
+	help
+	  Worst-case delay before a reminder is heard, and how often the radio
+	  wakes for it. 8000 halves the cost if 4000 measures over budget.
 
 config SN_WEARABLE_VOICE
 	bool

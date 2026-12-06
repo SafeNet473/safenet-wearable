@@ -12,12 +12,19 @@
 #include "sn_call.h"
 
 enum sn_clip {
-	SN_CLIP_FALL_PROMPT = 0, /* "you seem to have fallen, press green to cancel"; 12 s at most */
-	SN_CLIP_SOS_PROMPT  = 1, /* "calling for help, press green to cancel"; 3 s at most */
-	SN_CLIP_CANCELLED   = 2, /* "cancelled" */
-	SN_CLIP_NOT_WORN    = 3, /* "please put on your wearable" */
-	SN_CLIP_CALIBRATED  = 4, /* arm-hanging calibration saved */
-	SN_CLIP_CALIB_FAILED = 5, /* "hold still with your arm down, then try again" */
+	/* Texts: tools/make_clips.py. */
+	SN_CLIP_FALL_PROMPT = 0,   /* "It looks like you fell. If you're okay, press the green button." */
+	SN_CLIP_SOS_PROMPT  = 1,   /* "Calling for help. Press green to cancel." */
+	SN_CLIP_CANCELLED   = 2,   /* "Okay, cancelled." */
+	SN_CLIP_NOT_WORN    = 3,   /* "Please put on your wearable." */
+	SN_CLIP_CALIBRATED  = 4,   /* arm-hanging calibration saved */
+	SN_CLIP_CALIB_FAILED = 5,  /* "Hold still with your arm down, then try again." */
+	SN_CLIP_FALL_REMIND = 6,   /* halfway through a fall's grace */
+	SN_CLIP_CALLING     = 7,   /* grace over, the call opens */
+	SN_CLIP_NO_VOICE    = 8,   /* alert sent but no voice link (root's reminder id 16) */
+	SN_CLIP_REMIND_MEDS = 9,   /* reminder id 1 */
+	SN_CLIP_REMIND_PHONE = 10, /* reminder id 2 */
+	SN_CLIP_REMIND_STATION = 11, /* reminder id 3 */
 	SN_CLIP_COUNT,
 };
 

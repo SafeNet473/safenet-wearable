@@ -12,12 +12,22 @@ Input is anything ffmpeg reads, or Soham's raw 8-bit 16 kHz .pcm files
   python3 tools/make_clips.py --lc3 .voice-build/liblc3.so \\
       fall=fall.wav not_worn=not_worn.wav
 
-The clips in the repo were made 2026-11-07 with Piper (en_US-lessac-medium,
---length-scale 1.1):
-  fall      "Fall detected. If this is a false alarm, please press the green button."
-  not_worn  "Please put on your wearable."
-  calibrated    "Calibrated."
-  calib_failed  "Hold still with your arm down, then try again."
+The clips in the repo were made 2026-12-05 with Piper (en_US-lessac-medium,
+--length-scale 1.1), in enum order (sn_clips.h):
+  fall            "It looks like you fell. If you're okay, press the green button."
+  sos             "Calling for help. Press green to cancel."
+  cancelled       "Okay, cancelled."
+  not_worn        "Please put on your wearable."
+  calibrated      "Calibrated."
+  calib_failed    "Hold still with your arm down, then try again."
+  fall_remind     "Press green if you're okay. Otherwise I'll call for help."
+  calling         "Calling for help now. Stay where you are."
+  no_voice        "Help has been told, but I can't connect a call here. Someone is coming."
+  remind_meds     "Reminder: it's time to take your medicine."
+  remind_phone    "Please check your phone. Your family is trying to reach you."
+  remind_station  "Please come to the nurse station."
+For example, per clip:
+  echo "$TEXT" | piper -m en_US-lessac-medium.onnx --length-scale 1.1 -f fall.wav
 """
 
 import argparse
@@ -30,9 +40,11 @@ import sys
 RATE, FRAME_US, PCM_N = 16000, 10000, 160
 NAMES = {"fall": "SN_CLIP_FALL_PROMPT", "sos": "SN_CLIP_SOS_PROMPT",
          "cancelled": "SN_CLIP_CANCELLED", "not_worn": "SN_CLIP_NOT_WORN",
-         "calibrated": "SN_CLIP_CALIBRATED", "calib_failed": "SN_CLIP_CALIB_FAILED"}
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "wearable", "src",
-                   "sn_clips_data.c")
+         "calibrated": "SN_CLIP_CALIBRATED", "calib_failed": "SN_CLIP_CALIB_FAILED",
+         "fall_remind": "SN_CLIP_FALL_REMIND", "calling": "SN_CLIP_CALLING",
+         "no_voice": "SN_CLIP_NO_VOICE", "remind_meds": "SN_CLIP_REMIND_MEDS",
+         "remind_phone": "SN_CLIP_REMIND_PHONE", "remind_station": "SN_CLIP_REMIND_STATION"}
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "sn_clips_data.c")
 
 
 def pcm16(path, peak_db):
