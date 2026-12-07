@@ -15,6 +15,8 @@ noisetest/noise_bench only; ppk_reg_bench uses the default J-Link).
 | `runtime_from_sweep.py` | Idle runtime per config from a sweep folder and the cell curve in `src/sn_battery.c`. |
 | `noisetest.py` | Clear/read the firmware's `sn_noisetest` block (`CONFIG_SN_NOISETEST`); `window 30` prints mg/Pa/°C stats. |
 | `noise_bench.py` | Sensor noise A/B across regulator configs: short interleaved windows, bump/prompt rejection, paired ratios. |
+| `call_test.py` | **Places a real call.** SOS over SWD (button pin pulled low), PPK2 current for the whole call, regulators read in grace/after, call phases from the Pi's `safenet-voice` log over SSH. Point the wearable's contacts at a test number first. |
+| `prompt_lowv.py` | SOS prompt at falling VBAT with a reset check (RTC1 counter). **Cancels on the wearable, which did not stop the root's call on a REMOTE_CALL build**: same precaution. Check the Pi has no call in progress first. |
 
 PPK2 behaviour these scripts work around:
 - The DUT output turns **off a few seconds after the serial port closes**: one process must hold the port.

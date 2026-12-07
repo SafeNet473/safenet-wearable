@@ -1,8 +1,9 @@
 # Wearable power report — PPK2 measurements, December 2026
 
 Measured with a borrowed Nordic Power Profiler Kit II (PPK2) on wearable PCB **92** (DEVICEID
-8AC3C6774FB34B27, R12 removed), 2026-12-03 and 2026-12-06. All figures are **idle**: advertising,
-reminder scans and the fall detector running, no falls, prompts or calls.
+8AC3C6774FB34B27, R12 removed), 2026-12-03 and 2026-12-06. Unless a section says otherwise, figures
+are **idle**: advertising, reminder scans and the fall detector running, no falls, prompts or calls.
+Calls and prompts have their own section.
 
 ## Summary
 
@@ -14,8 +15,11 @@ reminder scans and the fall detector running, no falls, prompts or calls.
   constant-power load would show), so a single 4.2 V measurement overstates runtime by only ~3 %.
 - **DC/DC on either regulator has no measurable effect on accelerometer or barometer noise or offset.**
 - The nurse-reminder scan (main c329714) costs **+0.04–0.07 mA** at idle.
-- Firmware (branch `dcdc`): both regulators boot on DC/DC and switch to LDO for the whole of an
-  emergency (GRACE and LIVE), back to DC/DC after.
+- **A real call** (SOS → answered → hung up, ~1 min) costs ~0.24 mAh; talking draws **9.8 mA**.
+  **Voice prompts peak at ~600 mA** since the speaker went to 0 dB (cell maximum 640 mA): untested near
+  empty (open item 1).
+- Firmware (merged into main, b1b7c86): both regulators boot on DC/DC and switch to LDO for the whole
+  of an emergency (GRACE and LIVE), back to DC/DC after; checked on the board in a grace and a call.
 
 ## Setup
 
@@ -98,7 +102,7 @@ during the run). Any real pressure offset is < ~1.5 Pa (12 cm), against the fall
 VCC ripple on a scope (1:1 probe at the SOICbite, full bandwidth): ~30 mV p-p on LDO and REG0 DC/DC
 alike, the probe's own noise floor. Not a ripple characterization.
 
-## Firmware change (branch `dcdc`)
+## Firmware change (main b1b7c86, from branch `dcdc`)
 
 - Board devicetree: `&reg0 { status = "okay"; }` and `&reg1` initial mode DC/DC.
 - `sn_alarm.c` `apply_power()`: in GRACE (confirmed fall, SOS, a call from the root) and LIVE, every
@@ -106,10 +110,11 @@ alike, the probe's own noise floor. Not a ripple characterization.
   CANDIDATE stays on DC/DC (most are rejected). `CONFIG_SN_ALARM_REG_LDO=n` disables the switching.
 - Checked on 92: after boot DCDCEN0 = DCDCEN = 1, idle ~0.6 mA with the touch IC on.
 - Checked on 92 (2026-12-06, SOS simulated over SWD by pulling the unpopulated button pins low): 1 s
-  into the SOS grace DCDCEN0 = DCDCEN = 0 (LDO); after a green cancel both back to 1.
+  into the SOS grace DCDCEN0 = DCDCEN = 0 (LDO); after a green cancel the wearable left the alarm and
+  both read 1 again, but the root still went LIVE and placed the call (open item 2).
 - Checked in real calls (2026-12-06): DCDCEN0 = DCDCEN = 0 during LIVE, both back to 1 after the call.
 
-## Calls and prompts (4.2 V, `dcdc` build, SOS over SWD, real call answered on a phone)
+## Calls and prompts (4.2 V, main b1b7c86 firmware, SOS over SWD, real call answered on a phone)
 
 | Phase | Time | Mean | Peak |
 |---|---|---|---|
@@ -121,7 +126,8 @@ alike, the probe's own noise floor. Not a ripple characterization.
 Whole event SOS → hang-up: 863 mC ≈ 0.24 mAh (0.075 % of 320 mAh); a call alone ≈ 30 h of talk on a full
 cell. Audio on the Pi: 0 undecryptable, 5-6 concealed frames per ~11k, mic −34 to −43 dBFS RMS.
 **Voice prompts peak at ~600 mA** since the speaker went to 0 dB; the cell's maximum discharge is 640 mA.
-Prompts at low VBAT were not tested (the low-VBAT run ran into a live call, see below).
+Prompts at low VBAT were not tested: the low-VBAT run started while the board was in the unintended
+call of open item 2, and was stopped.
 
 ## Pitfalls found
 
