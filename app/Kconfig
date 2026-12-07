@@ -195,6 +195,23 @@ config SN_REMIND_SCAN_INTERVAL_MS
 	  Worst-case delay before a reminder is heard, and how often the radio
 	  wakes for it. 8000 halves the cost if 4000 measures over budget.
 
+config SN_REMIND_REPEAT_S
+	int "Repeat a played reminder every (s), until green confirms it"
+	depends on SN_REMINDERS
+	range 0 3600
+	default 120
+	help
+	  0: play once, no confirmation asked. The clips say "press green".
+
+config SN_REMIND_REPEAT_FOR_S
+	int "Stop repeating an unconfirmed reminder after (s)"
+	depends on SN_REMINDERS
+	range 60 7200
+	default 900
+	help
+	  The Pi waits a little longer than this for SN_EVT_REMIND_OK, then
+	  tells the nurse to call the resident.
+
 config SN_WEARABLE_VOICE
 	bool
 	default y

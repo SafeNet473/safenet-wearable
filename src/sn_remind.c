@@ -69,6 +69,20 @@ static struct {
 	int64_t at; /* 0 = free */
 } played[HISTORY];
 static size_t played_next;
+
+/* The newest reminder played, repeated every CONFIG_SN_REMIND_REPEAT_S until
+ * green confirms it or CONFIG_SN_REMIND_REPEAT_FOR_S passes. All on the system
+ * work queue (heard_handler, repeat_handler, and green from the buttons). */
+static struct {
+	bool on;
+	enum sn_clip clip;
+	uint8_t seq;
+	int64_t until;
+} pending;
+
+static void repeat_handler(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(repeat_work, repeat_handler);
+#define REPEAT_BUSY_MS 5000 /* alarm, call or another clip: try again this soon */
 static atomic_val_t deferred; /* the heard value that was busy; retried by mode_handler */
 
 static void heard_handler(struct k_work *w);
@@ -120,6 +134,7 @@ static int clip_of(uint8_t id, enum sn_clip *clip)
 	case SN_REMIND_MEDS:     *clip = SN_CLIP_REMIND_MEDS; return 0;
 	case SN_REMIND_PHONE:    *clip = SN_CLIP_REMIND_PHONE; return 0;
 	case SN_REMIND_STATION:  *clip = SN_CLIP_REMIND_STATION; return 0;
+	case SN_REMIND_WATER:    *clip = SN_CLIP_REMIND_WATER; return 0;
 	case SN_REMIND_NO_VOICE: *clip = SN_CLIP_NO_VOICE; return 0;
 	default:                 return -EINVAL;
 	}
@@ -172,10 +187,57 @@ static void heard_handler(struct k_work *w)
 		LOG_WRN("reminder id=%u seq=%u: playing", id, seq);
 	}
 	deferred = 0;
+	if (id != SN_REMIND_NO_VOICE && CONFIG_SN_REMIND_REPEAT_S > 0) {
+		/* A newer reminder replaces an unconfirmed older one. */
+		pending.on = true;
+		pending.clip = clip;
+		pending.seq = seq;
+		pending.until = now + CONFIG_SN_REMIND_REPEAT_FOR_S * 1000LL;
+		k_work_reschedule(&repeat_work, K_SECONDS(CONFIG_SN_REMIND_REPEAT_S));
+	}
 	played[played_next].seq = seq;
 	played[played_next].at = now | 1;
 	played_next = (played_next + 1) % HISTORY;
 	sn_beacon_set_remind_ack(seq);
+}
+
+/* System work queue: plays the pending reminder again. */
+static void repeat_handler(struct k_work *w)
+{
+	int64_t now = k_uptime_get();
+
+	ARG_UNUSED(w);
+	if (!pending.on) {
+		return;
+	}
+	if (now >= pending.until) {
+		/* The Pi notices too (no confirmation in time) and tells the nurse. */
+		LOG_WRN("reminder seq=%u: not confirmed in %d s, stopped", pending.seq,
+			CONFIG_SN_REMIND_REPEAT_FOR_S);
+		pending.on = false;
+		return;
+	}
+	if (sn_alarm_state() != SN_ALARM_IDLE || sn_call_state() != SN_CALL_IDLE ||
+	    sn_clips_playing()) {
+		k_work_reschedule(&repeat_work, K_MSEC(REPEAT_BUSY_MS));
+		return;
+	}
+	LOG_WRN("reminder seq=%u: not confirmed yet, again", pending.seq);
+	(void)sn_clips_play(pending.clip);
+	k_work_reschedule(&repeat_work, K_SECONDS(CONFIG_SN_REMIND_REPEAT_S));
+}
+
+bool sn_remind_confirm(void)
+{
+	if (!pending.on) {
+		return false;
+	}
+	pending.on = false;
+	k_work_cancel_delayable(&repeat_work);
+	LOG_WRN("reminder seq=%u: confirmed (green)", pending.seq);
+	(void)sn_beacon_event(SN_EVT_REMIND_OK);
+	(void)sn_clips_play(SN_CLIP_REMIND_OK); /* "Thank you." */
+	return true;
 }
 
 static int scan_set(enum mode m)

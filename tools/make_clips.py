@@ -23,9 +23,13 @@ The clips in the repo were made 2026-12-05 with Piper (en_US-lessac-medium,
   fall_remind     "Press green if you're okay. Otherwise I'll call for help."
   calling         "Calling for help now. Stay where you are."
   no_voice        "Help has been told, but I can't connect a call here. Someone is coming."
-  remind_meds     "Reminder: it's time to take your medicine."
-  remind_phone    "Please check your phone. Your family is trying to reach you."
-  remind_station  "Please come to the nurse station."
+  remind_meds     "Reminder: it's time to take your medicine. Press green when you've taken it."
+  remind_phone    "Please check your phone. Your family is trying to reach you. Press green when you've seen this."
+  remind_station  "Please come to the nurse station. Press green to let us know you're coming."
+  remind_ok       "Thank you."
+  remind_water    "Reminder: it's time to drink some water. Press green when you've had some."
+(The three reminders gained "press green" on 2026-12-05 evening: they repeat
+until the wearer confirms, sn_remind.c.)
 For example, per clip:
   echo "$TEXT" | piper -m en_US-lessac-medium.onnx --length-scale 1.1 -f fall.wav
 """
@@ -43,7 +47,8 @@ NAMES = {"fall": "SN_CLIP_FALL_PROMPT", "sos": "SN_CLIP_SOS_PROMPT",
          "calibrated": "SN_CLIP_CALIBRATED", "calib_failed": "SN_CLIP_CALIB_FAILED",
          "fall_remind": "SN_CLIP_FALL_REMIND", "calling": "SN_CLIP_CALLING",
          "no_voice": "SN_CLIP_NO_VOICE", "remind_meds": "SN_CLIP_REMIND_MEDS",
-         "remind_phone": "SN_CLIP_REMIND_PHONE", "remind_station": "SN_CLIP_REMIND_STATION"}
+         "remind_phone": "SN_CLIP_REMIND_PHONE", "remind_station": "SN_CLIP_REMIND_STATION",
+         "remind_ok": "SN_CLIP_REMIND_OK", "remind_water": "SN_CLIP_REMIND_WATER"}
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "sn_clips_data.c")
 
 

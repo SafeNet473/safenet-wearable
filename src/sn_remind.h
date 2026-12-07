@@ -27,15 +27,31 @@
  * and we pick them up again when free. A seq is played once: recent ones are
  * remembered for twice the anchors' timeout.
  *
+ * Repeat: a played reminder (not NO_VOICE) plays again every
+ * CONFIG_SN_REMIND_REPEAT_S (2 min) until the wearer presses green
+ * (sn_remind_confirm(): "Thank you", SN_EVT_REMIND_OK in the beacon) or
+ * CONFIG_SN_REMIND_REPEAT_FOR_S (15 min) passes; then the Pi tells the nurse
+ * to call. Alarms, calls and other clips push a repeat back by 5 s.
+ *
  * CONFIG_SN_REMINDERS=n removes all of it, including the observer role. */
 #include <stdint.h>
+
+#include <stdbool.h>
 
 #if defined(CONFIG_SN_REMINDERS)
 /* After bt_enable() and sn_beacon_start(). Returns 0 or a negative errno. */
 int sn_remind_init(void);
+/* Green pressed with no alarm. If a played reminder is still repeating
+ * (CONFIG_SN_REMIND_REPEAT_S), stops it, says "Thank you" and raises
+ * SN_EVT_REMIND_OK, then returns true. Call on the system work queue. */
+bool sn_remind_confirm(void);
 #else
 static inline int sn_remind_init(void)
 {
 	return 0;
+}
+static inline bool sn_remind_confirm(void)
+{
+	return false;
 }
 #endif

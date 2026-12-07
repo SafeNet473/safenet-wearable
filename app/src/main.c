@@ -506,6 +506,8 @@ static void green_pressed(void)
 	} else {
 		/* a tap is only counted at release: hold the sequence open until then */
 		k_work_cancel_delayable(&green_taps_work);
+		/* A repeating reminder: green confirms it (taps still count). */
+		(void)sn_remind_confirm();
 	}
 	sn_alarm_green_pressed();
 }
