@@ -23,7 +23,9 @@ leaves the board in the bootloader (slot 0 invalid): just run it again.
 
 A board without MCUboot (anything flashed before 2026-12-07, or with a plain zephyr.hex)
 answers `SN BOOT` with an SN-ERR ("no UF2 bootloader" or "no USB bootloader"): give it MCUboot
-once over SWD ("Flash over SWD" below). Boards with MCUboot (2026-12-07): 94.
+once over SWD ("Flash over SWD" below). Boards with MCUboot: all five PCBs, 91-95 (94 since
+2026-12-07, the others since 2026-12-08). One that answers SN-ERR now was SWD-flashed since with
+an image that has no MCUboot (see "Images without MCUboot" below).
 
 MCUboot signs with its default development key (public): fine for the bench, replace it with a
 project key (kept out of git) before anything ships.
@@ -72,10 +74,13 @@ DEVICEID (0x10000060, low word first) and the factory MAC (0x10001080). Map:
 | 8AC3C6774FB34B27 | 5C:BB | 92 |
 | A85EC3C8FD0328C2 | 5C:BA | 93 |
 | ACAB733A20ECBAB7 | 5C:A6 | 94 |
-| AE55CF85834342C8 | 5C:A7 | none yet |
+| AE55CF85834342C8 | 5C:A7 | 95 |
 
 If DEVICEID is the DK's own (EED05364421963D9) you are talking to the DK, not the wearable.
 Do not guess an ID. If the board is not in the table, ask the user.
+
+Has it MCUboot? `mem32 0x00010000 1` reads `96F3B83D` (the MCUboot image magic) when it has;
+an app linked at 0 (no MCUboot) has its own code there instead.
 
 ## Build
 
