@@ -19,6 +19,11 @@ Two ways to feed it:
       python3 tools/wearable_view.py -p /dev/serial/by-id/usb-Zephyr_Project_CDC_ACM_serial_backend_22645B0C88839BC1-if00 \\
           -g ~/safenet/logs/raw/fall_pcb91_2026-11-21_session.log
 
+Or let it find the board: -p alone opens whichever wearable is plugged in
+(any Zephyr CDC ACM port), waits when none is, and picks the new one up after
+a replug or a reflash. Without -g it appends to logs/raw/wearable_<date>_session.log:
+      python3 tools/wearable_view.py -p
+
 Old logs work too: the whole file is replayed, then followed. With no file it
 picks the newest logs/raw/*.log. Labels typed on the page, and the "Test
 moves" buttons, go to <log>.labels.txt as "hh:mm:ss uptime LABEL" (uptime "-"
@@ -81,7 +86,7 @@ P = {
                          r"post=\[(-?\d+) (-?\d+) (-?\d+)\] deg=(-?\d+)"),
     "evbegin": re.compile(r"^EVLOG begin: (\d+) stored .*this is boot (\d+)"),
 }
-KEYS_ALLOWED = set("scgimknxfr")
+KEYS_ALLOWED = set("scgimknxfr[]h")
 
 
 def to_num(s):
@@ -415,6 +420,19 @@ def follow_file(model, path, stop):
         time.sleep(0.1)
 
 
+WEARABLE_GLOB = "/dev/serial/by-id/usb-Zephyr_Project_CDC_ACM_serial_backend_*-if00"
+
+
+def find_wearable():
+    """The plugged-in wearable's USB console, or None. The DK's J-Link shows up
+    as SEGGER, so only Zephyr CDC ACM ports match. If several are plugged in,
+    the most recently plugged one wins."""
+    ports = glob.glob(WEARABLE_GLOB)
+    if not ports:
+        return None
+    return max(ports, key=lambda q: os.lstat(q).st_mtime)
+
+
 class PortSource:
     def __init__(self, model, port, log_path):
         import serial  # noqa: only needed for -p
@@ -434,7 +452,19 @@ class PortSource:
 
     def run(self, stop):
         buf = b""
+        auto = self.port == "auto"
+        waiting = False
         while not stop.is_set():
+            if auto:
+                found = find_wearable()
+                if not found:
+                    if not waiting:
+                        self.model.emit({"type": "status", "text": "waiting for a wearable on USB"})
+                        waiting = True
+                    time.sleep(0.5)
+                    continue
+                waiting = False
+                self.port = found
             try:
                 with self.lock:
                     self.ser = self.serial_mod.Serial(self.port, 115200, timeout=0.2)
@@ -464,6 +494,7 @@ class PortSource:
             except (OSError, self.serial_mod.SerialException) as e:
                 with self.lock:
                     self.ser = None
+                buf = b""
                 self.model.emit({"type": "status", "text": "port gone (%s), retrying" % e.__class__.__name__})
                 time.sleep(1.0)
 
@@ -604,7 +635,9 @@ def open_window(url):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("log", nargs="?", help="picocom -g log to follow (default: newest logs/raw/*.log)")
-    ap.add_argument("-p", "--port", help="open this serial port instead of following a file")
+    ap.add_argument("-p", "--port", nargs="?", const="auto",
+                    help="open this serial port instead of following a file; -p alone (or -p auto) "
+                         "opens whichever wearable is plugged in and follows it across replugs")
     ap.add_argument("-g", "--write-log", help="with -p: append the raw console to this file")
     ap.add_argument("--http", type=int, default=8765, help="local web port (default 8765)")
     ap.add_argument("--no-open", action="store_true", help="don't open a window")
@@ -615,7 +648,7 @@ def main():
     port_src = None
     if a.port:
         log_path = a.write_log or os.path.join(REPO, "logs", "raw",
-                                               time.strftime("wearable_%Y-%m-%d_%H%M%S.log"))
+                                               time.strftime("wearable_%Y-%m-%d_session.log"))
     else:
         log_path = a.log
         if not log_path:
@@ -1191,7 +1224,7 @@ fetch("/info").then(r => r.json()).then(info => {
   $("src").title = info.log + "\nlabels: " + info.labels; S.keys = info.keys; S.logPath = info.log;
   const k = $("keys");
   if (!info.keys) { k.innerHTML = `<span class="why">Keys go through picocom (start with -p to get buttons here).</span>`; return; }
-  const defs = [["s", "status"], ["c", "calibrate"], ["g", "green"], ["i", "i2c scan"], ["m", "IMU regs"], ["f", "test fall", 1], ["r", "RED (SOS)", 1]];
+  const defs = [["s", "status"], ["c", "calibrate"], ["g", "green"], ["i", "i2c scan"], ["m", "IMU regs"], ["[", "vol −"], ["]", "vol +"], ["h", "low-cut on/off"], ["f", "test fall", 1], ["r", "RED (SOS)", 1]];
   for (const [key, name, danger] of defs) {
     const b = document.createElement("button"); b.textContent = name; b.title = "sends '" + key + "'";
     if (danger) b.className = "danger";
