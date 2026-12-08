@@ -40,6 +40,8 @@ static uint8_t wear_flags; /* SN_WEAR_F_*, 0 until sn_beacon_set_worn() */
 static bool running, connectable, link;
 static int8_t adv_dbm = 0;
 static int64_t fast_until;
+static int64_t failing_since; /* first failed start of the current run of failures, 0 = none */
+static bool failing_logged;
 
 static int seq_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
@@ -91,14 +93,31 @@ static void adv_handler(struct k_work *w)
 	if (on) {
 		err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
 		if (err) {
-			/* Typically the last connection isn't freed yet. */
+			/* Typically the last connection isn't freed yet, which takes
+			 * a retry or two. Say so once it lasts: a silent retry loop
+			 * hid a beacon that stayed off for 5 s (2026-12-07). */
+			if (!failing_since) {
+				failing_since = now;
+			} else if (!failing_logged && now - failing_since >= 500) {
+				LOG_WRN("beacon won't start: %d, still retrying", err);
+				failing_logged = true;
+			}
 			k_work_reschedule(&adv_work, K_MSEC(RETRY_MS));
 		} else {
+			if (failing_since) {
+				LOG_INF("beacon started after %lld ms of retries",
+					now - failing_since);
+				failing_since = 0;
+				failing_logged = false;
+			}
 			(void)sn_txp_adv(adv_dbm, &sel);
 			if (fast) {
 				k_work_reschedule(&adv_work, K_MSEC(fast_until - now + 1));
 			}
 		}
+	} else {
+		failing_since = 0; /* meant to be off: not a failure */
+		failing_logged = false;
 	}
 	k_mutex_unlock(&lock);
 	if (!err && on) {

@@ -167,6 +167,7 @@ config SN_REMINDERS
 	default y
 	select BT_OBSERVER
 	select BT_SCAN_WITH_IDENTITY
+	select BT_EXT_ADV
 	help
 	  A duty-cycled passive scan for the anchors' reminder advertisements;
 	  a reminder for this wearable plays its clip (src/sn_remind.h). Costs
@@ -176,6 +177,15 @@ config SN_REMINDERS
 	  BT_SCAN_WITH_IDENTITY: without it, a scan started while the beacon is
 	  off (during a call) sets a private random address, and the beacon then
 	  can't restart on its identity address while the scan runs.
+	  BT_EXT_ADV: with legacy advertising HCI and a scan running with the
+	  identity, Zephyr refuses every NON-connectable advert on the identity
+	  (bt_id_adv_random_addr_check(), -EINVAL), so the beacon fell silent
+	  whenever it was non-connectable: the 5 s after a green cancel (the
+	  root never heard the cancel and called anyway, 2026-12-07), the end of
+	  an alert burst with a link up, and a product build's idle beacon. With
+	  the extended advertising HCI every set has its own address and that
+	  check doesn't apply. The beacon still sends legacy PDUs (no
+	  BT_LE_ADV_OPT_EXT_ADV), so anchors hear exactly what they did before.
 
 config SN_REMIND_SCAN_WINDOW_MS
 	int "Reminder scan window while idle (ms)"
