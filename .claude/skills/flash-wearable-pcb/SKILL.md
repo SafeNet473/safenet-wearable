@@ -1,11 +1,32 @@
 ---
 name: flash-wearable-pcb
-description: Build and flash firmware onto the SafeNet wearable PCB (u-blox BMD-340, board safenet_wearable) over SWD with an nRF52840 DK as the J-Link. Use when asked to flash, program, reflash or debug a wearable PCB, or when JLinkExe cannot connect, verify fails, or a flash seems to do nothing.
+description: Build and flash firmware onto the SafeNet wearable PCB (u-blox BMD-340, board safenet_wearable): over USB with tools/usb_update.py once the board has MCUboot, else over SWD with an nRF52840 DK as the J-Link. Use when asked to flash, program, reflash or debug a wearable PCB, or when JLinkExe cannot connect, verify fails, or a flash seems to do nothing.
 ---
 
 # Flash the SafeNet wearable PCB with the nRF52840 DK
 
 Read all of "Rules" first. Most failed flashes come from skipping one of them.
+
+## Over USB (boards with MCUboot): the normal way
+
+The voice app builds with MCUboot (app/sysbuild.conf, app/sysbuild/mcuboot.conf): a 64 kB
+bootloader at 0x0, the app in one slot from 0x10000, settings (IDs, voice key, event log)
+unchanged at 0xF8000. A board that has MCUboot is updated over its USB cable, no clip:
+```
+tools/usb_update.py build/pcb94 [--uid <DEVICEID>]     # the build dir from "Build" below
+```
+It asks `SN?`, sends `SN BOOT` (the app sets MCUboot's boot mode and reboots), uploads
+`app/zephyr/zephyr.signed.bin` to MCUboot's own USB port (`/dev/serial/by-id/usb-SafeNet_SafeNet_bootloader_<DEVICEID>`)
+with mcumgr, resets, and asks `SN?` again. About 30 s for the 610 kB app. It refuses an image
+built for another ID on an unprovisioned board (`--force` overrides). An interrupted upload
+leaves the board in the bootloader (slot 0 invalid): just run it again.
+
+A board without MCUboot (anything flashed before 2026-12-07, or with a plain zephyr.hex)
+answers `SN BOOT` with an SN-ERR ("no UF2 bootloader" or "no USB bootloader"): give it MCUboot
+once over SWD ("Flash over SWD" below). Boards with MCUboot (2026-12-07): 94.
+
+MCUboot signs with its default development key (public): fine for the bench, replace it with a
+project key (kept out of git) before anything ships.
 
 ## Rules
 
@@ -73,14 +94,31 @@ west build -p always -b safenet_wearable -d build/pcb91 app -- \
 - `-DCONFIG_SN_WEARABLE_ID=` must be the board's ID from the table.
 - `-DCONFIG_SN_COMPANY_ID=0xFFFE` for bench use, or anchors hear the other team's wearable 99.
 - Use a fresh build dir per ID (e.g. `build/pcb93`); old dirs can fail to reconfigure.
-- Output: `<build dir>/app/zephyr/zephyr.hex`, e.g. `build/pcb91/app/zephyr/zephyr.hex` (`build/` is git-ignored).
+- Output (`build/` is git-ignored): `<build dir>/app/zephyr/zephyr.signed.bin` for USB updates;
+  for SWD, `<build dir>/mcuboot/zephyr/zephyr.hex` (the bootloader) and
+  `<build dir>/app/zephyr/zephyr.signed.hex` (the app, linked at 0x10000).
+  Never SWD-load `app/zephyr/zephyr.hex` alone: it is linked at 0x10000 and needs MCUboot at 0.
 
 Mic app (streams the mic over RTT, no USB): `bench/mic_test`, on the `mic-test` branch until
 it merges. Build it like the app with no `-D` options except BOARD_ROOT. Record:
 `bench/mic_test/tools/mic_rtt.sh 10 /tmp/mic.wav`; live meter:
 `python3 bench/mic_test/tools/mic_meter.py`.
 
-## Flash
+## Flash over SWD (first MCUboot flash, or a board whose USB update path is broken)
+
+Load MCUboot and the signed app in one J-Link session (both `loadfile`, never an erase:
+settings at 0xF8000 stay, so a board keeps its ID, voice key and event log):
+```
+printf 'connect\nr\nh\nloadfile /ABS/build/pcb94/mcuboot/zephyr/zephyr.hex\nloadfile /ABS/build/pcb94/app/zephyr/zephyr.signed.hex\nr\ng\nexit\n' > flash.jlink
+```
+and run it with the JLinkExe line below. Back up the board first if it is not yours to
+lose (`savebin` 0x0 0x100000 and UICR 0x10001000 0x1000 into `~/safenet/backups/wearable_backups/`).
+
+Images without MCUboot (bench/mic_test, or an app built with SB_CONFIG_BOOTLOADER_MCUBOOT=n)
+are linked at 0 and overwrite MCUboot: the board then needs the MCUboot flash again before
+USB updates work.
+
+### Plain SWD flash of a single hex
 
 ```
 printf 'connect\nr\nh\nloadfile /ABS/PATH/zephyr.hex\nr\ng\nexit\n' > flash.jlink

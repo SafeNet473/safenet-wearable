@@ -17,7 +17,6 @@
 
 /dts-v1/;
 #include <nordic/nrf52840_qiaa.dtsi>
-#include <nordic/nrf52840_partition.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/regulator/nrf5x.h>
 #include <zephyr/dt-bindings/adc/adc.h>
@@ -32,6 +31,7 @@
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &slot0_partition;
+		zephyr,boot-mode = &boot_mode0;
 	};
 
 	leds {
@@ -167,3 +167,49 @@ zephyr_udc0: &usbd {
 };
 
 #include <../boards/common/usb/cdc_acm_serial.dtsi>
+
+/* Flash: MCUboot with USB serial recovery, then one application slot.
+ * MCUboot writes an uploaded image straight into slot 0 (single-slot mode, no
+ * swap), which leaves room for the ~610 kB app. The settings partition (NVS:
+ * provisioning, voice key, event_seq, the event log) stays at 0xF8000, where
+ * every image before MCUboot kept it, so boards keep their data across the
+ * change. A build without MCUboot links at 0 and ignores slot 0 (no
+ * USE_DT_CODE_PARTITION). */
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			label = "mcuboot";
+			reg = <0x00000000 0x00010000>;
+		};
+
+		slot0_partition: partition@10000 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-0";
+			reg = <0x00010000 0x000e8000>;
+		};
+
+		storage_partition: partition@f8000 {
+			compatible = "zephyr,mapped-partition";
+			label = "storage";
+			reg = <0x000f8000 0x00008000>;
+		};
+	};
+};
+
+/* Boot mode for MCUboot (Zephyr retention): SN BOOT sets "bootloader" here
+ * and reboots, and MCUboot stays in USB serial recovery. GPREGRET survives a
+ * soft reset; the Adafruit 0x57 convention is for UF2 boards only. */
+&gpregret1 {
+	status = "okay";
+
+	boot_mode0: boot_mode@0 {
+		compatible = "zephyr,retention";
+		status = "okay";
+		reg = <0x0 0x1>;
+	};
+};
