@@ -37,7 +37,7 @@ config SN_FALL_STILL_MG
 config SN_FALL_HANG_MAX_DEG
 	int "Gravity check: reject a FALL ending this close to arm hanging (deg, 0 = off)"
 	range 0 180
-	default 20
+	default 40
 	help
 	  A dropped arm looks like a fall to the classifier, the stillness
 	  check and the barometer, but ends hanging. 2026-10-31 on the Pro
@@ -91,7 +91,7 @@ config SN_FALL_HANG_Z_MG
 config SN_FALL_BARO_MIN_DROP_CM
 	int "Barometer check: min height drop for a fall (cm, 0 = off)"
 	range 0 500
-	default 20
+	default 50
 	help
 	  A classifier FALL only raises the alert if the barometer also saw
 	  the wearable go down by at least this much: mean height over
