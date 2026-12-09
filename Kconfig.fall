@@ -140,3 +140,19 @@ config SN_FALL_FLOAT
 	  fall_algo says it needs numerical and labelled-data validation
 	  (fall_algo/tests/precision_harness.c) before deployment.
 
+
+config SN_WEAR_MOVE_MG
+	int "Wear check: std of |accel| over 0.5 s above this = moving (milli-g)"
+	default 15
+	help
+	  The IMU backs up the touch wear sensor: a wrist is never as still as
+	  a table. Placeholder until measured: the MOTION log line (every
+	  10 s) prints the largest std seen, on a table and on a still wrist.
+	  At +-16 g the accelerometer's own noise is a few mg.
+
+config SN_WEAR_SHIFT_MG
+	int "Wear check: gravity mean moving this much between 0.5 s bins = moving (milli-g)"
+	default 20
+	help
+	  Catches slow turns of the wrist that the std misses. Placeholder,
+	  like SN_WEAR_MOVE_MG.

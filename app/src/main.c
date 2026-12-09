@@ -609,6 +609,85 @@ static void worn_changed(bool worn)
 	}
 }
 
+/* Worn = touch, with the IMU as a backup (CONFIG_SN_WEAR_STILL_S): touch makes
+ * it worn at once, but it goes not worn only when touch says so AND the IMU
+ * has been still that long. On a still table the touch IC is then
+ * power-cycled once, quietly, to relearn "not worn". All on the system work
+ * queue (touch events, the 1 s tick, the recalibration). */
+static bool touch_on;   /* the touch IC's output */
+static bool worn_state; /* what the beacon and the prompt use */
+static bool wear_recal_done; /* quiet recalibration done in this still period */
+static void touch_recal_quiet(void);
+
+static uint32_t still_ms(void)
+{
+	uint32_t m = fall_task_last_motion_ms();
+
+	return m ? k_uptime_get_32() - m : k_uptime_get_32();
+}
+
+static const float ev_none[3];
+
+static void wear_log(enum ev_kind kind, float score, float thr, uint16_t std)
+{
+	event_log_add(kind, score, thr, ev_none, std, EV_NO_DROP, EV_NO_DROP, 0);
+}
+
+static void wear_set(bool worn, const char *why)
+{
+	if (worn == worn_state) {
+		return;
+	}
+	worn_state = worn;
+	LOG_WRN("wear: %s (%s)", worn ? "worn" : "NOT worn", why);
+	wear_log(worn ? EV_WORN : EV_NOT_WORN, 0, 0, (uint16_t)MIN(still_ms() / 1000, 65000));
+	worn_changed(worn);
+}
+
+/* Every 5 min: how still it got, as EV_MOTION. */
+static void motion_log(struct k_work *w)
+{
+	uint16_t stillest, max;
+	uint8_t pct;
+
+	fall_task_motion_take(&stillest, &max, &pct);
+	event_log_add(EV_MOTION, touch_on, worn_state, ev_none, stillest, (int16_t)MIN(max, 32000),
+		      pct, 0);
+	k_work_reschedule(k_work_delayable_from_work(w), K_MINUTES(5));
+}
+static K_WORK_DELAYABLE_DEFINE(motion_log_work, motion_log);
+
+static void wear_update(void)
+{
+	if (touch_on) {
+		wear_recal_done = false;
+		wear_set(true, "touch");
+		return;
+	}
+	if (CONFIG_SN_WEAR_STILL_S == 0) {
+		wear_set(false, "touch");
+		return;
+	}
+	uint32_t still = still_ms();
+
+	if (still < CONFIG_SN_WEAR_STILL_S * 1000U) {
+		wear_recal_done = false;
+		return; /* touch off but still moving: keep what we had */
+	}
+	wear_set(false, "no touch, IMU still");
+	if (!wear_recal_done) {
+		wear_recal_done = true;
+		touch_recal_quiet();
+	}
+}
+
+static void wear_tick(struct k_work *w)
+{
+	wear_update();
+	k_work_reschedule(k_work_delayable_from_work(w), K_SECONDS(1));
+}
+static K_WORK_DELAYABLE_DEFINE(wear_tick_work, wear_tick);
+
 static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *user)
 {
 	static const char *const names[] = {"PRESS", "HOLD", "RELEASE"};
@@ -616,8 +695,23 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 	uint32_t now = k_uptime_get_32();
 
 	if (evt->type != SN_TOUCH_HOLD) {
-		/* Touched = worn: the dashboard (beacon flags) and the prompt. */
-		worn_changed(evt->type == SN_TOUCH_PRESS);
+		static uint32_t off_at, ev_window_ms, ev_in_window;
+
+		touch_on = evt->type == SN_TOUCH_PRESS;
+		/* Into the event log, at most 6 a minute so chatter can't flush it. */
+		if (now - ev_window_ms >= 60000) {
+			ev_window_ms = now;
+			ev_in_window = 0;
+		}
+		if (++ev_in_window <= 6) {
+			wear_log(touch_on ? EV_TOUCH_ON : EV_TOUCH_OFF,
+				 touch_on ? (now - off_at) / 1000.0f : evt->held_ms / 1000.0f, 0,
+				 EV_NO_STD);
+		}
+		if (!touch_on) {
+			off_at = now;
+		}
+		wear_update();
 	}
 	/* A floating or faulty sensor can toggle dozens of times a second: log at
 	 * most 10 events per second so it can't swamp the console. */
@@ -649,6 +743,7 @@ static void on_touch(struct sn_touch *t, const struct sn_touch_evt *evt, void *u
 #define TOUCH_RECAL_CAL_MS  500
 
 static int touch_recal_step;
+static bool touch_recal_silent; /* the wear check's own: no clip, no worn override */
 
 static void touch_recal_handler(struct k_work *w)
 {
@@ -670,8 +765,17 @@ static void touch_recal_handler(struct k_work *w)
 		bool worn = sn_touch_is_touched(&touch);
 
 		touch_recal_step = 0;
-		LOG_WRN("touch recalibrated (%d): %s", err, worn ? "touched" : "not touched");
-		worn_changed(worn);
+		LOG_WRN("touch recalibrated (%d%s): %s", err, touch_recal_silent ? ", quiet" : "",
+			worn ? "touched" : "not touched");
+		touch_on = worn;
+		wear_log(EV_WEAR_RECAL, touch_recal_silent, worn, EV_NO_STD);
+		if (touch_recal_silent) {
+			touch_recal_silent = false;
+			wear_update();
+			break;
+		}
+		/* Asked for (3 taps / w): it is off the wrist, believe the sensor now. */
+		wear_set(worn, "recalibrated");
 		if (sn_alarm_state() == SN_ALARM_IDLE) {
 			(void)sn_clips_play(err ? SN_CLIP_CALIB_FAILED : SN_CLIP_CALIBRATED);
 		}
@@ -687,12 +791,27 @@ static void touch_recalibrate(void)
 		return; /* already running */
 	}
 	LOG_WRN("touch recalibration in %d s: take it off the wrist", TOUCH_RECAL_WAIT_MS / 1000);
+	touch_recal_silent = false;
 	k_work_reschedule(&touch_recal_work, K_MSEC(TOUCH_RECAL_WAIT_MS));
+}
+
+static void touch_recal_quiet(void)
+{
+	if (touch_recal_step != 0) {
+		return;
+	}
+	LOG_INF("wear: still and not touched, relearning \"not worn\"");
+	touch_recal_silent = true;
+	k_work_reschedule(&touch_recal_work, K_NO_WAIT);
 }
 #else
 static void touch_recalibrate(void)
 {
 	LOG_WRN("touch recalibration: no SENSE_PWR on this board");
+}
+
+static void touch_recal_quiet(void)
+{
 }
 #endif
 
@@ -797,7 +916,11 @@ int main(void)
 	if (err) {
 		LOG_ERR("touch sensor: %d", err);
 	} else {
-		worn_changed(sn_touch_is_touched(&touch));
+		touch_on = sn_touch_is_touched(&touch);
+		worn_state = touch_on;
+		worn_changed(worn_state);
+		k_work_reschedule(&wear_tick_work, K_SECONDS(1));
+		k_work_reschedule(&motion_log_work, K_MINUTES(5));
 	}
 
 	/* After Bluetooth, so a missing IMU never stops the beacon or SOS. */
@@ -861,7 +984,9 @@ int main(void)
 				st.tx_frames, st.tx_dropped, st.rx_frames, st.rx_plc);
 			LOG_INF("link: anchor rssi=%d dBm (%d), our tx %d dBm (want %d)", rssi, rerr,
 				cdbm, sn_alarm_tx_dbm());
-			LOG_INF("touch: %s", sn_touch_is_touched(&touch) ? "touched" : "not touched");
+			LOG_INF("touch: %s, worn: %s, IMU still %u s (not worn after %d s)",
+				sn_touch_is_touched(&touch) ? "touched" : "not touched",
+				worn_state ? "yes" : "no", still_ms() / 1000, CONFIG_SN_WEAR_STILL_S);
 			LOG_INF("audio: %s (users %u, suspended %u times)",
 				audio_users ? "on" : "off", audio_users, duplex_audio_suspends());
 			{

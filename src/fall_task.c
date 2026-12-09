@@ -392,8 +392,89 @@ static void pose_check(int64_t now)
 	event_log_pose_at((uint32_t)now, mean, height_cm);
 }
 
+/* Motion for the wear check (fall_task.h): per gravity bin, the std of |a|
+ * and how far the mean moved from the bin before. MOTION every 10 s gives the
+ * largest of each, to set the thresholds from a table and a still wrist. */
+#define MOTION_LOG_BINS 20 /* 10 s */
+static double mot_sum, mot_sq;
+static float mot_prev_mg[3];
+static bool mot_have_prev;
+static atomic_t last_motion_ms;
+static float mot_std_max, mot_shift_max;
+static unsigned mot_bins, mot_moving;
+
+uint32_t fall_task_last_motion_ms(void)
+{
+	return (uint32_t)atomic_get(&last_motion_ms);
+}
+
+/* Since the last fall_task_motion_take(). */
+static struct k_spinlock mot_lock;
+static float acc_stillest = -1, acc_max;
+static uint32_t acc_bins, acc_moving;
+
+void fall_task_motion_take(uint16_t *stillest_mg, uint16_t *max_mg, uint8_t *moving_pct)
+{
+	k_spinlock_key_t key = k_spin_lock(&mot_lock);
+
+	*stillest_mg = acc_stillest < 0 ? EV_NO_STD : (uint16_t)MIN(acc_stillest, 65000.0f);
+	*max_mg = (uint16_t)MIN(acc_max, 65000.0f);
+	*moving_pct = acc_bins ? (uint8_t)(acc_moving * 100U / acc_bins) : 0;
+	acc_stillest = -1;
+	acc_max = 0;
+	acc_bins = acc_moving = 0;
+	k_spin_unlock(&mot_lock, key);
+}
+
+static void motion_bin(const float mg[3], unsigned n)
+{
+	double mean = mot_sum / n;
+	double var = mot_sq / n - mean * mean;
+	float std_mg = var > 0 ? (float)(sqrt(var) * 1000.0) : 0.0f;
+	float shift = 0;
+
+	mot_sum = mot_sq = 0;
+	if (mot_have_prev) {
+		for (int k = 0; k < 3; k++) {
+			shift = MAX(shift, fabsf(mg[k] - mot_prev_mg[k]));
+		}
+	}
+	memcpy(mot_prev_mg, mg, sizeof(mot_prev_mg));
+	mot_have_prev = true;
+
+	bool moving = std_mg > CONFIG_SN_WEAR_MOVE_MG || shift > CONFIG_SN_WEAR_SHIFT_MG;
+
+	if (moving) {
+		atomic_set(&last_motion_ms, (atomic_val_t)k_uptime_get_32());
+		mot_moving++;
+	}
+	mot_std_max = MAX(mot_std_max, std_mg);
+	mot_shift_max = MAX(mot_shift_max, shift);
+	k_spinlock_key_t key = k_spin_lock(&mot_lock);
+
+	acc_max = MAX(acc_max, std_mg);
+	acc_bins++;
+	acc_moving += moving;
+	if (mot_bins + 1 >= MOTION_LOG_BINS) {
+		acc_stillest = acc_stillest < 0 ? mot_std_max : MIN(acc_stillest, mot_std_max);
+	}
+	k_spin_unlock(&mot_lock, key);
+	if (++mot_bins >= MOTION_LOG_BINS) {
+		LOG_INF("MOTION std_max=%u mg shift_max=%u mg moving=%u/%u (limits %d/%d)",
+			(unsigned)mot_std_max, (unsigned)mot_shift_max, mot_moving, mot_bins,
+			CONFIG_SN_WEAR_MOVE_MG, CONFIG_SN_WEAR_SHIFT_MG);
+		mot_std_max = mot_shift_max = 0;
+		mot_bins = mot_moving = 0;
+	}
+}
+
 static void grav_sample(const AccelSample *a, int64_t sample_ms)
 {
+	double ax = a->ax, ay = a->ay, az = a->az;
+	double mag = sqrt(ax * ax + ay * ay + az * az);
+
+	mot_sum += mag;
+	mot_sq += mag * mag;
 	grav_sum[0] += (double)a->ax;
 	grav_sum[1] += (double)a->ay;
 	grav_sum[2] += (double)a->az;
@@ -410,6 +491,7 @@ static void grav_sample(const AccelSample *a, int64_t sample_ms)
 	}
 	grav_next++;
 	k_spin_unlock(&grav_lock, key);
+	motion_bin(grav_bins[i].mg, grav_n);
 	grav_n = 0;
 	pose_check(sample_ms);
 	if (++grav_logged >= GRAV_LOG_EVERY) {
