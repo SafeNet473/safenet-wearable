@@ -27,6 +27,7 @@ enum sn_clip {
 	SN_CLIP_REMIND_STATION = 11, /* reminder id 3 */
 	SN_CLIP_REMIND_OK   = 12,  /* "Thank you.": green confirmed a reminder */
 	SN_CLIP_REMIND_WATER = 13, /* reminder id 4 */
+	SN_CLIP_NO_ANCHOR   = 14,  /* "I couldn't call for help. Sending a message through your phone." */
 	SN_CLIP_COUNT,
 };
 

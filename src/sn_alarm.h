@@ -13,7 +13,8 @@
  *   LIVE       grace ran out: CALLING plays (3 s at most), then
  *              sn_call_go_live(), now or when a link arrives. Buttons do
  *              nothing. With no link, or a lost one, it stays connectable with
- *              a fast beacon for SN_ALARM_RELINK_S, then gives up (IDLE);
+ *              a fast beacon for SN_ALARM_RELINK_S, then gives up (IDLE)
+ *              and plays NO_ANCHOR;
  *              SN_CALL_ENDED returns to IDLE at once.
  *
  * Green cancels: sn_beacon_event(SN_EVT_CANCEL), sn_call_reset(), clip stopped,
