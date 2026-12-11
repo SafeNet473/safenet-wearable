@@ -1,0 +1,724 @@
+# SafeNet wearable: generates EDITABLE PartDesign bodies (Case, Lid, Battery) driven by the Spreadsheet.
+#
+# After running this once, edit the design the normal FreeCAD way:
+#   * change a value in the Spreadsheet (wall, batt_t, sw1_x, ...) -> everything updates on recompute
+#   * double-click any sketch / Pad / Pocket in the Case or Lid body to edit it
+# Re-running this macro DELETES and recreates the Case/Lid/Battery bodies (hand edits to them are lost).
+#
+# Frame: board-centred (X = long board side, USB-C/J2 at +X), z = 0 at the case floor bottom.
+# Stack (bottom -> top): floor | LiPo (EEMB 402535) | foam pads | PCB | parts | lid (+ 2 switches under it).
+import sys, os, FreeCAD as App, Part, Sketcher
+from FreeCAD import Vector as V
+
+STEP = os.path.expanduser("~/Downloads/SafeNet_Wearable_clean/kicad/SafeNet_Wearable_centered.step")
+OUT = os.path.expanduser("~/Downloads/SafeNet_Wearable_clean/freecad")
+
+# fixed PCB facts (board-centred, mm) taken from the KiCad board
+BOARD_X, BOARD_Y = 14.35, 12.0
+MIC_PORT = (-12.08, 10.63)            # MK1 is on the bottom; its acoustic hole goes up through the PCB
+HDR_B1 = (2.94, -4.77)                # SOS wire header (pair centre), from the KiCad board
+HDR_B2 = (5.93, -4.78)                # cancel wire header
+
+doc = App.ActiveDocument or App.openDocument(sys.argv[-1])
+sh = doc.getObject("Spreadsheet")
+
+# ---------------------------------------------------------------- spreadsheet
+PARAMS = [  # alias, formula, note
+    ("wall", "=1.2 mm", "side wall thickness (3 lines at 0.4 nozzle)"),
+    ("floor", "=1.2 mm", "case floor thickness"),
+    ("batt_len", "=38 mm", "EEMB 402535 max length incl. protection PCB"),
+    ("batt_wid", "=26 mm", "battery max width"),
+    ("batt_t", "=4.3 mm", "battery max thickness"),
+    ("batt_gap", "=0.5 mm", "battery play across (Y), per side"),
+    ("batt_gap_x", "=0.3 mm", "battery play along the USB axis (X), per end"),
+    ("foam", "=1.6 mm", "foam pads battery->PCB (> 1.07 mm bottom parts)"),
+    ("lid_t", "=1.2 mm", "lid thickness"),
+    ("corner_r", "=4 mm", "outer corner radius"),
+    ("inner_r", "=1.5 mm", "cavity corner radius (small: the battery corners are nearly square)"),
+    ("extra_h", "=10 mm", "12-08: walls this much taller than the planner's lowest lid (wires did not fit; foam spacer worked)"),
+    ("head", "=7 mm", "lid underside above the PCB top (SET BY THE MACRO: lowest that fits)"),
+    ("sw_size", "=6 mm", "6x6 tact switch body (2 legs, H7.3 = KiCad SW_PUSH_6mm_H7.3mm)"),
+    ("sw_shoulder", "=3.0 mm", "switch base -> flat top that presses on the lid (MEASURED 12-03: body 3.0)"),
+    ("sw_total_h", "=7.0 mm", "switch base -> stem top (MEASURED 12-03: body 3.0 + black stem 4.0)"),
+    ("sw_drop", "=sw_total_h - sw_shoulder - lid_t - pad_gap - pad_socket + 0.2 mm",
+     "DERIVED: spacer under the lid in each seat, so the stem stops 0.2 short of the paddle socket floor"),
+    ("hook_w", "=3 mm", "side latch arm width (along X, the switch faces without legs)"),
+    ("hook_t", "=0.8 mm", "latch arm thickness (2 lines)"),
+    ("hook_lip", "=0.6 mm", "latch lip overhang under the switch base (12-07: 0.4 -> 0.6, user asked for a longer tip)"),
+    ("hook_h", "=0.8 mm", "latch lip height (bottom is a lead-in slope)"),
+    ("hook_play", "=0.05 mm", "arm inner face -> switch body side"),
+    ("hook_clear", "=0.1 mm", "switch base -> lip top"),
+    ("hook_root", "=0.6 mm", "slot cut up into the lid around each switch arm: longer arm, less strain for the 0.6 lip"),
+    ("snap_w", "=6 mm", "lid->case snap arm width (along the wall); 12-07: one per side, all 4 sides"),
+    ("snap_t", "=0.8 mm", "lid->case snap arm thickness"),
+    ("snap_lip", "=0.6 mm", "snap lip overhang into the case wall window"),
+    ("snap_h", "=1 mm", "snap lip height (bottom = lead-in slope)"),
+    ("snap_play", "=0.1 mm", "snap arm outer face -> case wall inner face"),
+    ("snap_win_up", "=0.15 mm", "window top edge above the lip top (bridge sag margin; also the lid's max lift)"),
+    ("led_x", "=1.06 mm", "LED1 centre x (from PCB), +Y side, side window in the case wall"),
+    ("led_win_w", "=3 mm", "LED side window width"),
+    ("strap_w", "=20 mm", "watch strap width (Meliya 20 mm quick release)"),
+    ("lug_gap", "=strap_w + 0.3 mm", "space between the two lugs of one end"),
+    ("lug_t", "=2.4 mm", "lug thickness (Y)"),
+    ("lug_h", "=5 mm", "lug height from the case bottom (under the snap windows at z 5.7)"),
+    ("bar_off", "=2.8 mm", "spring bar centre -> case long-side wall (room for the strap's end tube)"),
+    ("bar_z", "=2.8 mm", "spring bar centre height"),
+    ("bar_hole_d", "=1.2 mm", "spring bar pin hole (pin tips ~0.8-1.0)"),
+    ("sw_stem_d", "=3.5 mm", "stem diameter"),
+    ("sw_legs", "=1.2 mm", "room under the body for cut legs + wire joints"),
+    ("sw_play", "=0.3 mm", "play per side in the locating rim"),
+    ("rim_h", "=1.5 mm", "locating rim depth under the lid"),
+    ("rim_w", "=1 mm", "locating rim wall"),
+    ("stem_hole_d", "=4 mm", "lid hole for the stem (stem 3.5)"),
+    ("pad_gap", "=0.6 mm", "paddle underside -> lid top (free edge drops ~1.4x the 0.25 switch travel)"),
+    ("cap_socket_d", "=3.7 mm", "socket in the cap for the stem (glue fit)"),
+    ("pad_t", "=2.4 mm", "paddle thickness (both paddles = the whole lid top, split between the B1/B2 headers)"),
+    ("pad_socket", "=1.8 mm", "stem socket depth in the paddle (deep on purpose: glue fills it, shoulder 3.6..4.2 both fit)"),
+    ("sw_sep", "=3 mm", "min space between the two switch rims (room for fingers + wires)"),
+    ("split_gap", "=0.6 mm", "gap between the SOS and cancel paddles"),
+    ("hinge_len", "=3.5 mm", "anchor block at the paddle's outer end, glued + pegged to the lid"),
+    ("groove_w", "=1.5 mm", "flexure groove after the anchor"),
+    ("web_t", "=0.6 mm", "flexure web left over the groove (3 layers, printed on the bed)"),
+    ("peg_d", "=1.6 mm", "anchor pegs into the lid"),
+    ("peg_hole_d", "=1.9 mm", "blind peg holes in the lid top"),
+    ("spk_len", "=15 mm", "speaker PUI AS01508MS-SP11-WP-R length (along X), datasheet"),
+    ("spk_wid", "=11 mm", "speaker width (along Y)"),
+    ("spk_t", "=3.5 mm", "speaker thickness"),
+    ("spk_rot", "=0", "0 = long side along X (as on 11-30), 90 = long side along Y"),
+    ("spk_tape", "=0.4 mm", "foam tape between speaker face and lid"),
+    ("spk_wire", "=0.5 mm", "room under the speaker for its back pads / wires"),
+    ("spk_frame_h", "=1.5 mm", "speaker locating frame depth under the lid"),
+    ("mic_x", f"={MIC_PORT[0]} mm", "mic port position (from PCB)"),
+    ("mic_y", f"={MIC_PORT[1]} mm", ""),
+    ("zb", "=floor + batt_t + foam", "DERIVED: PCB bottom"),
+    ("zt", "=zb + 0.7 mm", "DERIVED: PCB top"),
+    ("zl", "=zt + head", "DERIVED: lid underside = wall top"),
+    ("xi1", "=14.65 mm", "inner wall on USB side (board edge + 0.3)"),
+    ("xi0", "=xi1 - 2 * batt_gap_x - batt_len", "DERIVED: inner wall far end"),
+    ("yi", "=batt_wid / 2 + batt_gap", "DERIVED: inner half width"),
+    ("snap_x_p", "=(xi0 + xi1) / 2", "DERIVED: +Y snap arm centre x (case centre)"),
+    ("snap_x_n", "=2 mm", "-Y snap arm centre x: just past the SOS switch rim (centre would crowd SOS onto the BMD-340 can)"),
+    ("snap_top", "=zb - 0.2 mm + extra_h", "DERIVED: snap lip top (hooks under the window top), just under the PCB"),
+    ("snap_y_w", "=0 mm", "-X end snap centre y (far end: room beside the battery, long arm like the sides)"),
+    ("snap_y_e", "=-9.6 mm", "+X (USB) end snap centre y: between J2 (y > -6.8) and the corner"),
+    ("snap_w_e", "=4.4 mm", "+X end snap width (narrow gap there)"),
+    ("snap_top_e", "=zt + 1.5 mm + extra_h", "DERIVED: +X end snap lip top. Board reaches the wall there, so this arm stops 0.5 above the board"),
+]
+
+def used_rows():
+    return [int(''.join(c for c in x if c.isdigit())) for x in sh.getUsedCells()]
+
+def set_param(alias, formula, note=""):
+    cell = sh.getCellFromAlias(alias)
+    if cell is None:
+        row = max(used_rows()) + 1
+        cell = f"B{row}"
+        sh.set(f"A{row}", alias)
+        sh.setAlias(cell, alias)
+    row = cell[1:]
+    sh.set(cell, formula)
+    if note:
+        sh.set(f"C{row}", note)
+
+for c in [sh.getCellFromAlias(a) for a in ('switch_h', 'sw_recess', 'plug_bay', 'sw_body_h', 'sw_travel', 'lid_extra', 'sos_proud', 'cancel_proud', 'cap_lip', 'cap_flange_t', 'cap_clear', 'shelf_t', 'leg_slot_w', 'bay_y0', 'bay_y1', 'bay_x1', 'sw_half', 'cap_pocket', 'sw_top', 'cap_gap', 'sos_d', 'cancel_d', 'sos_h', 'cancel_h')]:     # leftover from the old version
+    if c:
+        sh.setAlias(c, ""); sh.clear(c); sh.clear("A" + c[1:]); sh.clear("C" + c[1:])
+for a, f, n in PARAMS:
+    set_param(a, f, n)
+doc.recompute()
+
+def q(alias):
+    v = sh.get(alias)
+    return float(getattr(v, "Value", v))
+
+# ---------------------------------------------------------------- remove old generated objects
+def remove_tree(o):
+    if o is None:
+        return
+    for child in list(getattr(o, "Group", [])):
+        remove_tree(child)
+    if o.TypeId == "PartDesign::Body" and o.Origin:
+        for f in list(o.Origin.OriginFeatures):
+            doc.removeObject(f.Name)
+        doc.removeObject(o.Origin.Name)
+    doc.removeObject(o.Name)
+
+for label in ("Case", "Lid", "Battery", "Cap_SOS", "Cap_Cancel"):
+    for o in [o for o in doc.Objects if o.Label == label]:
+        remove_tree(o)
+doc.recompute()
+
+# ---------------------------------------------------------------- PCB (follows Spreadsheet.zb)
+pcb_raw = Part.Shape(); pcb_raw.read(STEP)
+pcb = doc.getObject("PCB") or doc.addObject("Part::Feature", "PCB")
+pcb.Shape = pcb_raw
+for prop in (".Placement.Base.x", ".Placement.Base.y"):
+    pcb.setExpression(prop, None)
+pcb.Placement = App.Placement()
+pcb.setExpression(".Placement.Base.z", "Spreadsheet.zb")
+doc.recompute()
+board = max((s for s in pcb.Shape.Solids if s.BoundBox.ZLength < 1.0),
+            key=lambda s: s.BoundBox.XLength * s.BoundBox.YLength)
+parts = Part.makeCompound([s for s in pcb.Shape.Solids if not s.isSame(board)])
+zb, zt, zl = q("zb"), q("zt"), q("zl")
+assert not board.isInside(V(MIC_PORT[0], MIC_PORT[1], zb + 0.35), 0.01, True), "mic port mismatch"
+
+ub = App.BoundBox()
+for s in parts.Solids:
+    if s.BoundBox.XMax > BOARD_X + 0.4 and s.BoundBox.YMin > 1.0:
+        ub.add(s.BoundBox)
+set_param("usb_y0", f"={ub.YMin - 0.3:.2f} mm", "USB-C opening (from PCB), z relative to zb")
+set_param("usb_y1", f"={ub.YMax + 0.3:.2f} mm")
+set_param("usb_z0", f"={ub.ZMin - zb - 0.3:.2f} mm")
+set_param("usb_z1", f"={ub.ZMax - zb + 0.3:.2f} mm")
+doc.recompute()
+
+# ---------------------------------------------------------------- layout planner
+# Finds the LOWEST lid (Spreadsheet.head) where the speaker, both switches (body + cut legs under
+# the lid) and the board backstop all fit, then places the buttons and the hold-down posts.
+BB = App.BoundBox
+def dbg(*a):
+    App.Console.PrintMessage(' '.join(map(str, a)) + '\n')
+def box_solid(b):
+    return Part.makeBox(b.XLength, b.YLength, b.ZLength, V(b.XMin, b.YMin, b.ZMin))
+
+keep_parts = [s.BoundBox for s in parts.Solids]
+keep = keep_parts + [board.BoundBox]
+xi0, xi1, yi = q("xi0"), q("xi1"), q("yi")
+wall, lid_t = q("wall"), q("lid_t")
+ox0, ox1, oy = xi0 - wall, xi1 + wall, yi + wall            # lid outline
+
+# speaker: long side along X, its USB end 0.3 mm short of the USB-C body, centred on the USB-C in Y
+SPK_L, SPK_W, SPK_T = q("spk_len"), q("spk_wid"), q("spk_t")
+if q("spk_rot") > 45:                                        # turned 90 deg: long side along Y
+    SPK_L, SPK_W = SPK_W, SPK_L
+spk_x1 = ub.XMin - 0.3
+spk_x0, spk_cy = spk_x1 - SPK_L, (ub.YMin + ub.YMax) / 2
+spk_cy = min(spk_cy, yi - 1.2 - SPK_W / 2)                   # keep the frame inside the lid skirt
+spk_cx = (spk_x0 + spk_x1) / 2
+FR_IN = (spk_x0 - 0.2, spk_x1 + 0.2, spk_cy - SPK_W / 2 - 0.2, spk_cy + SPK_W / 2 + 0.2)   # frame inside
+FR_OUT = (FR_IN[0] - 0.8, FR_IN[1] + 0.8, FR_IN[2] - 0.8, FR_IN[3] + 0.8)
+GRILLE = [(spk_cx + dx, spk_cy + dy) for dx in (-4.5, -1.5, 1.5, 4.5) for dy in (-2.8, 0.0, 2.8)]
+if q("spk_rot") > 45:
+    GRILLE = [(spk_cx + dx, spk_cy + dy) for dx in (-2.8, 0.0, 2.8) for dy in (-4.5, -1.5, 1.5, 4.5)]
+GRILLE_R = 1.0                                              # 2 mm holes, all inside the 12.6 x 8.6 window
+MIC = [(MIC_PORT[0] + dx, MIC_PORT[1]) for dx in (-1.9, 0.0, 1.9)]
+MIC_R = 0.75                                                # 1.5 mm holes
+under_spk = [b for b in keep if b.intersect(BB(spk_x0, spk_cy - SPK_W / 2, -50, spk_x1, spk_cy + SPK_W / 2, 50))]
+spk_floor = max(b.ZMax for b in under_spk) - zt             # tallest part under the speaker, above PCB top
+dbg('spk floor', [ (round(b.XMin,1),round(b.XMax,1),round(b.YMin,1),round(b.YMax,1),round(b.ZMax-zt,2)) for b in under_spk if b.ZMax-zt>1.5]); head_spk = spk_floor + q("spk_wire") + SPK_T + q("spk_tape")
+
+# backstop: pillars hanging from the lid just past the board's far (-X) edge, down to 0.5 mm above
+# the battery top, each with a lip over the board edge. A USB plug pushes the board into them.
+BS_X1 = -BOARD_X - 0.15
+BS_X0 = BS_X1 - 1.6
+def backstop_boxes(y, zl_):
+    return (BB(BS_X0, y - 1.5, zb - 0.5, BS_X1, y + 1.5, zl_),           # pillar
+            BB(BS_X1, y - 1.5, zt + 0.01, -BOARD_X + 0.4, y + 1.5, zl_))         # lip (sits on the board top)
+
+SW_H = q("sw_size") / 2 + q("sw_play")                       # half size of the rim's inside
+RIM_H = SW_H + q("rim_w")
+SH, LEGS, RIMD = q("sw_shoulder"), q("sw_legs"), q("rim_h")
+DROP = q("sw_drop")
+assert DROP >= 0, f"sw_drop {DROP} < 0: stem too short for the paddle socket"
+HK_Y = q("sw_size") / 2 + q("hook_play") + q("hook_t")              # latch arm outer face, from switch centre
+HK_DN = DROP + SH + q("hook_clear") + q("hook_h")                    # latch arm length below the lid
+SW_DN = max(DROP + SH + LEGS, HK_DN)                                 # everything under the lid, per switch
+SOCK_R = q("cap_socket_d") / 2
+BTN = [("SOS", 2 * (SOCK_R + 0.8)), ("Cancel", 2 * (SOCK_R + 0.8))]   # only the stem socket must clear holes
+SPLIT_CLR = SOCK_R + 0.8 + q("split_gap") / 2                         # stem centre -> split line, min
+
+# lid -> case snaps (12-07): one cantilever arm per side (all 4), hanging from the lid underside. Its lip snaps
+# OUT into a window through the case wall. Sides (+-Y) and the far -X end reach down beside the board to just
+# under it (over the battery); the +X (USB) end has no gap beside the board, so its arm stops above the board.
+SNW, SNT = q("snap_w"), q("snap_t")
+SNLIP, SNH, SNPLAY = q("snap_lip"), q("snap_h"), q("snap_play")
+SN_TOP = q("snap_top"); SN_BOT = SN_TOP - SNH
+assert SN_BOT > q("floor") + q("batt_t") + 0.3, "snap tip would hit the battery"
+# name, wall axis ("y" = long side, "x" = end), side sign, centre along the wall, width, lip top
+SNAPS = [("P", "y", 1, q("snap_x_p"), SNW, SN_TOP), ("N", "y", -1, q("snap_x_n"), SNW, SN_TOP),
+         ("E", "x", 1, q("snap_y_e"), q("snap_w_e"), q("snap_top_e")), ("W", "x", -1, q("snap_y_w"), SNW, SN_TOP)]
+def wall_in(ax, s):
+    """distance of the inner wall face from the centre plane, along the snap's outward normal"""
+    return yi if ax == "y" else (xi1 if s > 0 else -xi0)
+def gbox(ax, n0, n1, t0, t1, z0, z1):
+    """box from normal-axis range (signed), along-wall range and z"""
+    n0, n1 = sorted((n0, n1)); t0, t1 = sorted((t0, t1))
+    return BB(t0, n0, z0, t1, n1, z1) if ax == "y" else BB(n0, t0, z0, n1, t1, z1)
+def gpt(ax, n, t, z):
+    return V(t, n, z) if ax == "y" else V(n, t, z)
+EXTRA = q("extra_h")
+def snap_zones(zl_, dz=0.0):
+    return [gbox(ax, s * (wall_in(ax, s) - 1.5), s * wall_in(ax, s), c - w / 2 - 0.8, c + w / 2 + 0.8, top + dz - SNH - 0.1, zl_)
+            for _, ax, s, c, w, top in SNAPS]
+
+def plan(head):
+    zl_ = zt + head
+    if head < head_spk - 1e-6:
+        return None
+    spk_zone = BB(FR_OUT[0], FR_OUT[2], zl_ - q("spk_tape") - SPK_T - q("spk_wire"), FR_OUT[1], FR_OUT[3], zl_)
+    bs = []
+    for y in (-10.0, -8.0, 7.5, 9.5):          # either side of the BMD-340 antenna overhang
+        bx = backstop_boxes(y, zl_)
+        if any(b.intersect(k) for b in bx for k in keep):
+            continue
+        if any(BS_X0 - MIC_R - 0.5 < mx < BS_X1 + 0.5 + MIC_R + 0.5 and abs(my - y) < 1.5 + MIC_R + 0.5 for mx, my in MIC):
+            continue
+        bs.append(y)
+    if DBG: dbg("head", head, "backstop", bs)
+    bs = ([y for y in bs if y < 0][:1] + [y for y in bs if y > 0][:1]) or bs   # one each side
+    if len(bs) < 2:
+        return None
+    hard = keep + [spk_zone] + [b for y in bs for b in backstop_boxes(y, zl_)] + snap_zones(zl_, -EXTRA)
+    def fits(cx, cy, d):
+        m = SW_H + 0.1
+        my = max(m, HK_Y + 0.1)                               # the latch arms stick out in Y
+        body = BB(cx - m, cy - my, zl_ - max(HK_DN, DROP + SH) - 0.3, cx + m, cy + my, zl_)   # body + latch arms, 0.3 below
+        legs = BB(cx - m, cy - 1.5, zl_ - SW_DN, cx + m, cy + 1.5, zl_)           # cut legs + wire joints (+-X faces, centred)
+        rim = BB(cx - RIM_H, cy - RIM_H, zl_ - RIMD, cx + RIM_H, cy + RIM_H, zl_)
+        if body.XMin < xi0 + 1.3 or body.XMax > xi1 - 1.3 or abs(cy) + my > yi - 1.3:   # clear the lid skirt
+            return False
+        if rim.XMin < xi0 + 0.2 or rim.XMax > xi1 - 0.2 or abs(cy) + RIM_H > yi - 0.2:
+            return False
+        if any(body.intersect(b) or legs.intersect(b) for b in hard) or any(rim.intersect(b) for b in keep + [spk_zone] + snap_zones(zl_, -EXTRA)):
+            return False
+        R = d / 2 + 0.3                                       # cap on the lid top
+        if cx - R < ox0 + 1.0 or cx + R > ox1 - 1.0 or abs(cy) + R > oy - 1.0:
+            return False
+        for hx, hy in GRILLE:
+            if (hx - cx) ** 2 + (hy - cy) ** 2 < (R + GRILLE_R + 0.8) ** 2:
+                return False
+        for hx, hy in MIC:
+            if (hx - cx) ** 2 + (hy - cy) ** 2 < (R + MIC_R + 0.8) ** 2:
+                return False
+        return True
+    grid = [(x / 4, y / 4) for x in range(int(ox0 * 4), int(ox1 * 4) + 1) for y in range(int(-oy * 4), int(oy * 4) + 1)]
+    ok = [[p for p in grid if fits(*p, d)] for _, d in BTN]
+    if DBG: dbg("  spots SOS", len(ok[0]), "cancel", len(ok[1]))
+    if not ok[0] or not ok[1]:
+        return None
+    # split: ideally halfway between the two wire headers; cancel (USB end) gets the switch spot nearest
+    # its header, the split moves left only as far as that stem's socket needs; SOS nearest its header.
+    xs_ideal = (HDR_B1[0] + HDR_B2[0]) / 2
+    near = lambda p, h_: (p[0] - h_[0]) ** 2 + (p[1] - h_[1]) ** 2
+    for b in sorted(ok[1], key=lambda p: (-min(p[0], xs_ideal + SPLIT_CLR), near(p, HDR_B2))):
+        xs = min(xs_ideal, b[0] - SPLIT_CLR)
+        cand = [a for a in ok[0] if a[0] <= xs - SPLIT_CLR
+                and max(abs(a[0] - b[0]), abs(a[1] - b[1])) >= 2 * RIM_H + q("sw_sep")]
+        if cand:
+            a = min(cand, key=lambda p: near(p, HDR_B1))
+            return dict(zl=zl_, bs=bs, sw=[a, b], spk_zone=spk_zone, xs=round(xs * 20) / 20)
+    return None
+
+DBG = False
+P = None
+h = max(4.5, round(head_spk * 4 + 0.499) / 4)
+while h <= 10.0 and P is None:
+    P = plan(h)
+    if P is None:
+        h += 0.25
+assert P, "nothing fits up to head = 10 mm"
+set_param("head", f"={h} mm + extra_h", "lid underside above the PCB top (SET BY THE MACRO: lowest that fits + extra_h)")
+for i, (cx, cy) in enumerate(P["sw"], 1):
+    set_param(f"sw{i}_x", f"={cx} mm", f"{BTN[i-1][0]} switch/cap centre (set by the macro)")
+    set_param(f"sw{i}_y", f"={cy} mm")
+set_param("split_x", f"={P['xs']} mm", "paddle split line x (set by the macro; ideal = halfway between headers)")
+doc.recompute()
+zl = q("zl")
+dbg(f"head {h} + {EXTRA} mm (speaker needs {head_spk:.2f}: parts under it {spk_floor:.2f} mm); "
+      f"SOS at {P['sw'][0]}, cancel at {P['sw'][1]}, split x {P['xs']}, backstop pillars at y {P['bs']}")
+
+# ---------------------------------------------------------------- sketch helpers
+def plane(body, role):
+    return [f for f in body.Origin.OriginFeatures if f.Role == role][0]
+
+def new_sketch(body, name, z_expr, role="XY_Plane"):
+    sk = body.newObject("Sketcher::SketchObject", name)
+    prop = "AttachmentSupport" if hasattr(sk, "AttachmentSupport") else "Support"
+    setattr(sk, prop, [(plane(body, role), "")])
+    sk.MapMode = "FlatFace"
+    sk.setExpression(".AttachmentOffset.Base.z", z_expr)
+    return sk
+
+def named(sk, cons, name, expr):
+    i = sk.addConstraint(cons)
+    sk.renameConstraint(i, name)
+    sk.setExpression(f"Constraints.{name}", expr)
+
+def add_rrect(sk, tag, x0, x1, y0, y1, r):
+    """Fully constrained rounded rectangle; every argument is an expression string."""
+    # initial geometry from current values so the solver starts close
+    X0, X1, Y0, Y1, R = (num(e) for e in (x0, x1, y0, y1, r))
+    g = sk.GeometryCount
+    L = [Part.LineSegment(V(X0 + R, Y0, 0), V(X1 - R, Y0, 0)),   # bottom
+         Part.LineSegment(V(X1, Y0 + R, 0), V(X1, Y1 - R, 0)),   # right
+         Part.LineSegment(V(X1 - R, Y1, 0), V(X0 + R, Y1, 0)),   # top
+         Part.LineSegment(V(X0, Y1 - R, 0), V(X0, Y0 + R, 0))]   # left
+    import math
+    A = [Part.ArcOfCircle(Part.Circle(V(X0 + R, Y0 + R, 0), V(0, 0, 1), R), math.pi, 1.5 * math.pi),   # BL
+         Part.ArcOfCircle(Part.Circle(V(X1 - R, Y0 + R, 0), V(0, 0, 1), R), 1.5 * math.pi, 2 * math.pi),  # BR
+         Part.ArcOfCircle(Part.Circle(V(X1 - R, Y1 - R, 0), V(0, 0, 1), R), 0, 0.5 * math.pi),            # TR
+         Part.ArcOfCircle(Part.Circle(V(X0 + R, Y1 - R, 0), V(0, 0, 1), R), 0.5 * math.pi, math.pi)]      # TL
+    sk.addGeometry(L + A, False)
+    b, rt, t, lf = g, g + 1, g + 2, g + 3
+    bl, br, tr, tl = g + 4, g + 5, g + 6, g + 7
+    C = Sketcher.Constraint
+    sk.addConstraint([C("Tangent", lf, 2, bl, 1), C("Tangent", bl, 2, b, 1), C("Tangent", b, 2, br, 1),
+                      C("Tangent", br, 2, rt, 1), C("Tangent", rt, 2, tr, 1), C("Tangent", tr, 2, t, 1),
+                      C("Tangent", t, 2, tl, 1), C("Tangent", tl, 2, lf, 1),
+                      C("Horizontal", b), C("Horizontal", t), C("Vertical", lf), C("Vertical", rt),
+                      C("Equal", bl, br), C("Equal", bl, tr), C("Equal", bl, tl)])
+    named(sk, C("Radius", bl, R), f"{tag}_r", r)
+    named(sk, C("DistanceX", -1, 1, lf, 1, X0), f"{tag}_x0", x0)
+    named(sk, C("DistanceX", -1, 1, rt, 1, X1), f"{tag}_x1", x1)
+    named(sk, C("DistanceY", -1, 1, b, 1, Y0), f"{tag}_y0", y0)
+    named(sk, C("DistanceY", -1, 1, t, 1, Y1), f"{tag}_y1", y1)
+
+def add_circle(sk, tag, cx, cy, rad):
+    g = sk.addGeometry(Part.Circle(V(num(cx), num(cy), 0), V(0, 0, 1), num(rad)), False)
+    C = Sketcher.Constraint
+    named(sk, C("DistanceX", -1, 1, g, 3, num(cx)), f"{tag}_x", cx)
+    named(sk, C("DistanceY", -1, 1, g, 3, num(cy)), f"{tag}_y", cy)
+    named(sk, C("Radius", g, num(rad)), f"{tag}_r", rad)
+
+def num(expr):
+    """Evaluate an expression string (may reference Spreadsheet) to a float in mm."""
+    tmp = doc.getObject("_num_probe") or doc.addObject("Part::Feature", "_num_probe")
+    tmp.setExpression(".Placement.Base.x", expr)
+    tmp.recompute()
+    return float(tmp.Placement.Base.x)
+
+S_ = lambda a: f"Spreadsheet.{a}"
+
+def feature(body, kind, name, sk, length_expr, reversed_=False, through=False):
+    f = body.newObject(f"PartDesign::{kind}", name)
+    f.Profile = sk
+    if through:
+        f.Type = "ThroughAll"
+    else:
+        f.Type = "Length"
+        f.setExpression("Length", length_expr)
+    f.Reversed = reversed_
+    if App.GuiUp:
+        sk.ViewObject.Visibility = False
+    return f
+
+# outer / inner outline expression sets
+OUT_MAIN = (f"{S_('xi0')} - {S_('wall')}", f"{S_('xi1')} + {S_('wall')}",
+            f"-{S_('yi')} - {S_('wall')}", f"{S_('yi')} + {S_('wall')}", S_("corner_r"))
+IN_MAIN = (S_("xi0"), S_("xi1"), f"-{S_('yi')}", S_("yi"), S_("inner_r"))
+
+def sketch_rrect(body, name, z, rect, tag="r"):
+    sk = new_sketch(body, name, z)
+    add_rrect(sk, tag, *rect)
+    return sk
+
+# ---------------------------------------------------------------- CASE
+case = doc.addObject("PartDesign::Body", "Case"); case.Label = "Case"
+feature(case, "Pad", "OuterShell", sketch_rrect(case, "OuterShell_Sketch", "0 mm", OUT_MAIN), S_("zl"))
+feature(case, "Pocket", "Cavity", sketch_rrect(case, "Cavity_Sketch", S_("zl"), IN_MAIN),
+        f"{S_('zl')} - {S_('floor')}")
+# USB-C: sketches on the outer +X face (YZ plane: sketch x = global Y, sketch y = global Z)
+sk = new_sketch(case, "USB_Opening_Sketch", f"{S_('xi1')} + {S_('wall')}", "YZ_Plane")
+add_rrect(sk, "usb", S_("usb_y0"), S_("usb_y1"), f"{S_('zb')} + {S_('usb_z0')}", f"{S_('zb')} + {S_('usb_z1')}", "0.8 mm")
+feature(case, "Pocket", "USB_Opening", sk, f"{S_('wall')} + 1 mm")
+uc_y = f"({S_('usb_y0')} + {S_('usb_y1')}) / 2"
+uc_z = f"{S_('zb')} + ({S_('usb_z0')} + {S_('usb_z1')}) / 2"
+sk = new_sketch(case, "USB_Overmold_Sketch", f"{S_('xi1')} + {S_('wall')}", "YZ_Plane")
+add_rrect(sk, "om", f"{uc_y} - 6.4 mm", f"{uc_y} + 6.4 mm", f"{uc_z} - 3.4 mm", f"{uc_z} + 3.4 mm", "1.5 mm")
+feature(case, "Pocket", "USB_Overmold_Recess", sk, "0.3 mm")
+
+# 12-07 side features. XZ sketches: map global (X, Z) to sketch (u, v) from the plane's real placement,
+# since the XZ plane's axis directions differ between FreeCAD versions.
+def xz_sketch(body, name):
+    sk = new_sketch(body, name, "0 mm", "XZ_Plane")
+    doc.recompute()
+    M = sk.getGlobalPlacement()
+    ex, ey = M.Rotation.multVec(V(1, 0, 0)), M.Rotation.multVec(V(0, 1, 0))
+    def uv(X, Z):
+        d = V(X, 0, Z) - M.Base
+        return d.dot(ex), d.dot(ey)
+    return sk, uv
+def xz_rect(sk, uv, tag, x0, x1, z0, z1, r):
+    (u0, v0), (u1, v1) = uv(x0, z0), uv(x1, z1)
+    u0, u1 = sorted((u0, u1)); v0, v1 = sorted((v0, v1))
+    add_rrect(sk, tag, f"{u0:.3f} mm", f"{u1:.3f} mm", f"{v0:.3f} mm", f"{v1:.3f} mm", f"{r} mm")
+
+# snap windows: through all 4 walls (the lid's snap lips click into them; a pin pushed in releases them)
+def wall_pocket(name, ax, s, t0, t1, z0, z1, r):
+    """Through-window in one wall only: sketch on the centre plane across that wall, pocket ThroughAll one way."""
+    sk = new_sketch(case, name + "_Sketch", "0 mm", "XZ_Plane" if ax == "y" else "YZ_Plane")
+    doc.recompute()
+    M = sk.getGlobalPlacement()
+    ex, ey = M.Rotation.multVec(V(1, 0, 0)), M.Rotation.multVec(V(0, 1, 0))
+    (u0, v0), (u1, v1) = [((gpt(ax, 0, t, z) - M.Base).dot(ex), (gpt(ax, 0, t, z) - M.Base).dot(ey)) for t, z in ((t0, z0), (t1, z1))]
+    u0, u1 = sorted((u0, u1)); v0, v1 = sorted((v0, v1))
+    add_rrect(sk, name, f"{u0:.3f} mm", f"{u1:.3f} mm", f"{v0:.3f} mm", f"{v1:.3f} mm", f"{r} mm")
+    f = feature(case, "Pocket", name, sk, None, through=True)
+    doc.recompute()
+    probe = gpt(ax, s * (wall_in(ax, s) + wall / 2), (t0 + t1) / 2, (z0 + z1) / 2)
+    other = gpt(ax, -s * (wall_in(ax, -s) + wall / 2), (t0 + t1) / 2, (z0 + z1) / 2)
+    if case.Shape.isInside(probe, 0.001, True):
+        f.Reversed = not f.Reversed
+        doc.recompute()
+    assert not case.Shape.isInside(probe, 0.001, True), f"{name} missing"
+    assert case.Shape.isInside(other, 0.001, True), f"{name} cut the wrong wall"
+for nm, ax, s, c, w, top in SNAPS:
+    wall_pocket(f"Snap_Window_{nm}", ax, s, c - w / 2 - 0.3, c + w / 2 + 0.3, top - SNH - 0.2, top + q("snap_win_up"), 0.3)
+
+# LED window: +Y wall, beside LED1 (top-emitting, boxed under the speaker, so the light comes out sideways)
+spk_bot = zl - q("spk_tape") - SPK_T
+LEDX, LEDW = q("led_x"), q("led_win_w")
+wall_pocket("LED_Window", "y", 1, LEDX - LEDW / 2, LEDX + LEDW / 2, zt + 0.1, spk_bot - EXTRA - 0.1, 0.8)
+
+# watch strap lugs (Meliya 20 mm quick release): two per LONG side (12-07 user: the strap pulls on the long
+# faces so only the 29.4 width sits across the wrist), centred on the case, a spring bar hole through each pair.
+# The inner end of each lug overlaps the wall only.
+LG, LT, BOFF = q("lug_gap") / 2, q("lug_t"), q("bar_off")
+LUGX = (xi0 + xi1) / 2
+sk = new_sketch(case, "Lugs_Sketch", "0 mm")
+for e, (ya, yb) in (("n", (-oy - BOFF - 2.0, -oy + 1.0)), ("p", (oy - 1.0, oy + BOFF + 2.0))):
+    for s in (1, -1):
+        x0, x1 = sorted((LUGX + s * LG, LUGX + s * (LG + LT)))
+        add_rrect(sk, f"lug{e}{'pn'[s < 0]}", f"{x0:.3f} mm", f"{x1:.3f} mm", f"{ya:.3f} mm", f"{yb:.3f} mm", "0.8 mm")
+feature(case, "Pad", "Lugs", sk, S_("lug_h"))
+# bar holes run along X: YZ sketch, mapped from its real placement like the XZ ones
+sk = new_sketch(case, "Bar_Holes_Sketch", f"{LUGX:.3f} mm", "YZ_Plane")
+doc.recompute()
+M = sk.getGlobalPlacement(); ex, ey = M.Rotation.multVec(V(1, 0, 0)), M.Rotation.multVec(V(0, 1, 0))
+for e, y in (("n", -oy - BOFF), ("p", oy + BOFF)):
+    dv = V(LUGX, y, q("bar_z")) - M.Base
+    add_circle(sk, f"bar{e}", f"{dv.dot(ex):.3f} mm", f"{dv.dot(ey):.3f} mm", f"{S_('bar_hole_d')} / 2")
+f = feature(case, "Pocket", "Bar_Holes", sk, None, through=True); f.Midplane = True
+doc.recompute()
+for y in (-oy - BOFF, oy + BOFF):
+    for s in (1, -1):
+        assert not case.Shape.isInside(V(LUGX + s * (LG + LT / 2), y, q("bar_z")), 0.001, True), "bar hole missing"
+    assert case.Shape.isInside(V(LUGX + LG + LT / 2, y, q("bar_z") + 1.5), 0.001, True), "lug missing"
+
+# ---------------------------------------------------------------- BATTERY (reference only)
+bat = doc.addObject("PartDesign::Body", "Battery"); bat.Label = "Battery"
+feature(bat, "Pad", "Battery_Pad",
+        sketch_rrect(bat, "Battery_Sketch", S_("floor"),
+                     (f"{S_('xi1')} - {S_('batt_gap_x')} - {S_('batt_len')}", f"{S_('xi1')} - {S_('batt_gap_x')}",
+                      f"-{S_('batt_wid')} / 2", f"{S_('batt_wid')} / 2", "1 mm")), S_("batt_t"))
+doc.recompute()
+case_shape = case.Shape
+
+# ---------------------------------------------------------------- LID
+lid = doc.addObject("PartDesign::Body", "Lid"); lid.Label = "Lid"
+feature(lid, "Pad", "Plate", sketch_rrect(lid, "Plate_Sketch", S_("zl"), OUT_MAIN), S_("lid_t"))
+SK_OUT = (f"{S_('xi0')} + 0.2 mm", f"{S_('xi1')} - 0.2 mm", f"-{S_('yi')} + 0.2 mm", f"{S_('yi')} - 0.2 mm",
+          f"{S_('inner_r')} - 0.2 mm")
+SK_IN = (f"{S_('xi0')} + 1.2 mm", f"{S_('xi1')} - 1.2 mm", f"-{S_('yi')} + 1.2 mm", f"{S_('yi')} - 1.2 mm", "0.8 mm")
+feature(lid, "Pad", "Skirt", sketch_rrect(lid, "Skirt_Sketch", S_("zl"), SK_OUT), "1 mm", reversed_=True)
+feature(lid, "Pocket", "Skirt_Hollow", sketch_rrect(lid, "Skirt_Hollow_Sketch", S_("zl"), SK_IN), "1 mm")
+feature(lid, "Pocket", "Skirt_USB_End", sketch_rrect(lid, "Skirt_USB_End_Sketch", S_("zl"),
+        (f"{S_('xi1')} - 6 mm", f"{S_('xi1')} + 1 mm", f"-{S_('yi')} - 0.1 mm", f"{S_('yi')} + 0.1 mm", "0.3 mm")), "1 mm")
+doc.recompute()
+
+# 12-08: hold-down posts and board backstop removed (user: no columns; the board is glued)
+
+# switches: a square rim under the lid locates each switch body; its stem pokes up through a hole
+SWX = [(S_(f"sw{i}_x"), S_(f"sw{i}_y")) for i in (1, 2)]
+HALF = f"{S_('sw_size')} / 2 + {S_('sw_play')}"
+sk = new_sketch(lid, "Switch_Rims_Sketch", S_("zl"))
+for i, (X, Y) in enumerate(SWX, 1):
+    O = f"{HALF} + {S_('rim_w')}"
+    add_rrect(sk, f"ro{i}", f"{X} - ({O})", f"{X} + ({O})", f"{Y} - ({O})", f"{Y} + ({O})", "0.5 mm")
+feature(lid, "Pad", "Switch_Rims", sk, S_("rim_h"), reversed_=True)
+# seat: hollow the rim but leave a sw_drop spacer under the lid (the switch top presses on it)
+sk = new_sketch(lid, "Switch_Seats_Sketch", f"{S_('zl')} - {S_('sw_drop')}")
+for i, (X, Y) in enumerate(SWX, 1):
+    add_rrect(sk, f"ri{i}", f"{X} - ({HALF})", f"{X} + ({HALF})", f"{Y} - ({HALF})", f"{Y} + ({HALF})", "0.3 mm")
+feature(lid, "Pocket", "Switch_Seats", sk, f"{S_('rim_h')} - {S_('sw_drop')} + 0.1 mm")
+
+# 12-08: switch side latches removed (they broke or were too short); switches are hot-glued in the rims
+
+# speaker: locating frame under the lid around the speaker (taped to the lid), sound holes over its window
+sk = new_sketch(lid, "Speaker_Frame_Sketch", S_("zl"))
+add_rrect(sk, "sfo", *(f"{v:.3f} mm" for v in FR_OUT), "0.8 mm")
+feature(lid, "Pad", "Speaker_Frame", sk, S_("spk_frame_h"), reversed_=True)
+sk = new_sketch(lid, "Speaker_Seat_Sketch", S_("zl"))
+add_rrect(sk, "sfi", *(f"{v:.3f} mm" for v in FR_IN), "0.5 mm")
+feature(lid, "Pocket", "Speaker_Seat", sk, f"{S_('spk_frame_h')} + 0.1 mm")
+
+# lid -> case snaps: clear the skirt / speaker frame around each arm so it bends over its whole length,
+# then the arm (lid underside down to the lip) and its lip (flat top hooks under the case window top,
+# sloped bottom = lead-in as the lid goes down).
+sk = new_sketch(lid, "Snap_Reliefs_Sketch", S_("zl"))
+for nm, ax, s, c, w, top in SNAPS:
+    b = gbox(ax, s * (wall_in(ax, s) - 1.5), s * (wall_in(ax, s) + 0.1), c - w / 2 - 0.5, c + w / 2 + 0.5, 0, 1)
+    add_rrect(sk, f"nr{nm}", f"{b.XMin:.3f} mm", f"{b.XMax:.3f} mm", f"{b.YMin:.3f} mm", f"{b.YMax:.3f} mm", "0.1 mm")
+feature(lid, "Pocket", "Snap_Reliefs", sk, f"{S_('spk_frame_h')} + 0.1 mm")
+for nm, ax, s, c, w, top in SNAPS:
+    W_ = wall_in(ax, s)
+    sk = new_sketch(lid, f"Snap_Arm_{nm}_Sketch", S_("zl"))
+    b = gbox(ax, s * (W_ - SNPLAY - SNT), s * (W_ - SNPLAY), c - w / 2, c + w / 2, 0, 1)
+    add_rrect(sk, f"na{nm}", f"{b.XMin:.3f} mm", f"{b.XMax:.3f} mm", f"{b.YMin:.3f} mm", f"{b.YMax:.3f} mm", "0.1 mm")
+    feature(lid, "Pad", f"Snap_Arm_{nm}", sk, f"{zl - (top - SNH):.3f} mm", reversed_=True)
+    # lip: sketch across the wall at one end of the arm, padded along the wall by the arm width
+    sk = new_sketch(lid, f"Snap_Lip_{nm}_Sketch", "0 mm", "YZ_Plane" if ax == "y" else "XZ_Plane")
+    doc.recompute()
+    nrm = sk.getGlobalPlacement().Rotation.multVec(V(0, 0, 1))
+    k_ = nrm.x if ax == "y" else nrm.y                                    # +-1: plane normal along the wall
+    t_start = c - w / 2 if k_ > 0 else c + w / 2                          # pad runs along the normal
+    sk.setExpression(".AttachmentOffset.Base.z", f"{t_start * k_:.3f} mm")
+    doc.recompute()
+    M = sk.getGlobalPlacement()
+    ex, ey = M.Rotation.multVec(V(1, 0, 0)), M.Rotation.multVec(V(0, 1, 0))
+    def uv(n, z):
+        dv = gpt(ax, n, t_start, z) - M.Base
+        return V(dv.dot(ex), dv.dot(ey), 0)
+    no = s * (W_ - SNPLAY)
+    pts = [uv(no - s * 0.2, top), uv(no + s * SNLIP, top), uv(no, top - SNH), uv(no - s * 0.2, top - SNH)]
+    g0 = sk.GeometryCount
+    sk.addGeometry([Part.LineSegment(pts[k], pts[(k + 1) % 4]) for k in range(4)], False)
+    for k in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", g0 + k, 2, g0 + (k + 1) % 4, 1))
+    feature(lid, "Pad", f"Snap_Lip_{nm}", sk, f"{w:.3f} mm")
+
+TOP = f"{S_('zl')} + {S_('lid_t')}"
+sk = new_sketch(lid, "Stem_Holes_Sketch", TOP)
+for i, (X, Y) in enumerate(SWX, 1):
+    add_circle(sk, f"s{i}", X, Y, f"{S_('stem_hole_d')} / 2")
+feature(lid, "Pocket", "Stem_Holes", sk, None, through=True)
+sk = new_sketch(lid, "Speaker_Holes_Sketch", TOP)
+for i, (x, y) in enumerate(GRILLE):
+    add_circle(sk, f"k{i}", f"{x:.3f} mm", f"{y:.3f} mm", f"{GRILLE_R} mm")
+feature(lid, "Pocket", "Speaker_Holes", sk, None, through=True)
+sk = new_sketch(lid, "Mic_Holes_Sketch", TOP)
+for i, (x, y) in enumerate(MIC):
+    add_circle(sk, f"m{i}", f"{x:.3f} mm", f"{y:.3f} mm", f"{MIC_R} mm")
+feature(lid, "Pocket", "Mic_Holes", sk, None, through=True)
+
+# paddles: the lid top split in two at split_x (SOS = -X part, cancel = USB end). Each paddle hangs on a
+# printed flexure: an anchor block at its outer end (pegged + glued to the lid), a groove leaving a thin
+# web, then the paddle, which rests pad_gap above the lid with the switch stem glued in a deep socket.
+# Pressing anywhere tilts the paddle about the web, so even a corner press pushes the stem.
+import math
+GAP, PT, SG = q("pad_gap"), q("pad_t"), q("split_gap")
+HL, GW, WEB = q("hinge_len"), q("groove_w"), q("web_t")
+ztop = zl + lid_t
+XS = q("split_x")
+def outline(z0, h, inset=0.0):
+    w = Part.makeBox(ox1 - ox0, 2 * oy, h, V(ox0, -oy, z0))
+    return w.makeFillet(q("corner_r"), [e for e in w.Edges if abs(e.Vertexes[0].Point.x - e.Vertexes[-1].Point.x) < 1e-6
+                                        and abs(e.Vertexes[0].Point.y - e.Vertexes[-1].Point.y) < 1e-6])
+SLAB = outline(ztop + GAP, PT)
+BASE = outline(ztop, GAP)
+side = {"SOS": (ox0 - 1, XS - SG / 2, ox0, +1), "Cancel": (XS + SG / 2, ox1 + 1, ox1, -1)}
+PEG_Y = oy - 4.0
+pegs_xy = []
+for i, (name, (x0, x1, xe, dirn)) in enumerate(side.items()):
+    cut = Part.makeBox(x1 - x0, 2 * oy + 2, 50, V(x0, -oy - 1, ztop - 1))
+    pad = SLAB.common(cut)
+    ax0, ax1 = sorted((xe, xe + dirn * HL))
+    pad = pad.fuse(BASE.common(Part.makeBox(ax1 - ax0, 2 * oy + 2, GAP, V(ax0, -oy - 1, ztop))))      # anchor
+    gx0, gx1 = sorted((xe + dirn * HL, xe + dirn * (HL + GW)))
+    pad = pad.cut(Part.makeBox(gx1 - gx0, 2 * oy + 2, GAP + PT - WEB, V(gx0, -oy - 1, ztop)))           # flexure groove
+    px = (ax0 + ax1) / 2
+    for py in (-PEG_Y, PEG_Y):
+        pad = pad.fuse(Part.makeCylinder(q("peg_d") / 2, 0.8, V(px, py, ztop - 0.8)))
+        pegs_xy.append((px, py))
+    cx, cy = P["sw"][i]
+    pad = pad.cut(Part.makeCylinder(SOCK_R, q("pad_socket"), V(cx, cy, ztop + GAP)))
+    for hx, hy in GRILLE:
+        pad = pad.cut(Part.makeCylinder(GRILLE_R + 0.25, 20, V(hx, hy, ztop)))
+    for hx, hy in MIC:
+        pad = pad.cut(Part.makeCylinder(MIC_R + 0.25, 20, V(hx, hy, ztop)))
+    pad = pad.removeSplitter()
+    o = doc.addObject("Part::Feature", f"Cap_{name}"); o.Label = f"Cap_{name}"
+    o.Shape = pad
+caps = [doc.getObject("Cap_SOS"), doc.getObject("Cap_Cancel")]
+sk = new_sketch(lid, "Peg_Holes_Sketch", TOP)
+for i, (x, y) in enumerate(pegs_xy):
+    add_circle(sk, f"g{i}", f"{x:.3f} mm", f"{y:.3f} mm", f"{S_('peg_hole_d')} / 2")
+feature(lid, "Pocket", "Peg_Holes", sk, "1 mm")
+stem_up = q("sw_total_h") - q("sw_shoulder") - DROP - lid_t - GAP
+dbg(f"paddles: split x {XS}, stem top {stem_up:.2f} mm into the {q('pad_socket')} mm socket (spacer {DROP:.2f}); "
+    f"pegs {pegs_xy}")
+
+# reference parts (not printed): the speaker and the two switches with legs cut to 1 mm
+spk = doc.getObject("Speaker") or doc.addObject("Part::Feature", "Speaker")
+spk_top = zl - q("spk_tape")
+spk.Shape = Part.makeBox(SPK_L, SPK_W, SPK_T, V(spk_x0, spk_cy - SPK_W / 2, spk_top - SPK_T))
+# measured part (12-03): 6x6 body 3.0 tall, 3.5 stem 4.0 above it, 2 legs on the +-X faces, trimmed to 1 mm
+SWS = q("sw_size")
+for i, (cx, cy) in enumerate(P["sw"], 1):
+    o = doc.getObject(f"Switch{i}") or doc.addObject("Part::Feature", f"Switch{i}")
+    zs = zl - DROP - SH
+    s = Part.makeBox(SWS, SWS, SH, V(cx - SWS / 2, cy - SWS / 2, zs))
+    s = s.fuse(Part.makeCylinder(q("sw_stem_d") / 2, q("sw_total_h") - SH, V(cx, cy, zs + SH)))
+    for sx in (-1, 1):
+        s = s.fuse(Part.makeBox(0.3, 0.8, 1.0 + 1.0, V(cx + sx * (SWS / 2 + 0.05) - 0.15, cy - 0.4, zs - 1.0)))
+    o.Shape = s.removeSplitter()
+
+tmp = doc.getObject("_num_probe")
+if tmp:
+    doc.removeObject(tmp.Name)
+for n in ("Cap_SOS_old",):
+    pass
+if App.GuiUp:
+    pcb.ViewObject.ShapeColor = (0.15, 0.45, 0.2)
+    case.ViewObject.ShapeColor = (0.8, 0.8, 0.85)
+    lid.ViewObject.ShapeColor = (0.55, 0.65, 0.85)
+    bat.ViewObject.ShapeColor = (0.9, 0.7, 0.2)
+doc.recompute()
+
+# ---------------------------------------------------------------- verify the SAVED objects + export
+bad = [o.Label for o in doc.Objects if not o.isValid()]
+names = ("PCB", "Case", "Lid", "Battery", "Cap_SOS", "Cap_Cancel", "Speaker", "Switch1", "Switch2")
+S = {n: doc.getObject(n).Shape for n in names}
+msg = [f"invalid objects: {bad}",
+       f"case {S['Case'].BoundBox.XLength:.1f} x {S['Case'].BoundBox.YLength:.1f} mm, "
+       f"height {zl + lid_t:.2f} mm (lid top), caps up to {max(S['Cap_SOS'].BoundBox.ZMax, S['Cap_Cancel'].BoundBox.ZMax):.2f}",
+       f"PCB top {zt:.2f}, lid underside {zl:.2f} (head {zl - zt:.2f}), speaker {spk_top - SPK_T:.2f}..{spk_top:.2f}"]
+pairs = [("Case", "PCB"), ("Lid", "PCB"), ("Lid", "Case"), ("Battery", "PCB"), ("Lid", "Battery"),
+         ("Cap_SOS", "Lid"), ("Cap_Cancel", "Lid"), ("Speaker", "PCB"), ("Speaker", "Lid"),
+         ("Switch1", "Lid"), ("Switch2", "Lid"), ("Switch1", "PCB"), ("Switch2", "PCB"),
+         ("Switch1", "Speaker"), ("Switch2", "Speaker"), ("Switch1", "Cap_SOS"), ("Switch2", "Cap_Cancel"),
+         ("Switch1", "Case"), ("Switch2", "Case"), ("Case", "Battery"), ("Cap_SOS", "Cap_Cancel"),
+         ("Switch1", "Cap_Cancel"), ("Switch2", "Cap_SOS")]
+hits = 0
+for a, b in pairs:
+    v = S[a].common(S[b]).Volume
+    tag = "OK " if v < 1e-3 else "HIT"
+    hits += tag == "HIT"
+    msg.append(f"{tag} {a} vs {b}: {v:.3f} mm^3")
+msg.append(f"case solids={len(S['Case'].Solids)} lid solids={len(S['Lid'].Solids)}")
+# snap arms bent all the way in (lip tip pressed to the wall face: tip moves snap_lip - snap_play). Cantilever
+# bend shape: a slice at depth d below the root moves dfl * k^2 (3 - k) / 2, k = d / L. Each slice is checked
+# with 0.1 mm extra inward margin.
+dfl = SNLIP - SNPLAY
+WIN_UP = q("snap_win_up")
+strains = []
+lid_shape = S["Lid"]
+for nm, ax, s, c, w, top in SNAPS:
+    W_, L_ = wall_in(ax, s), zl - (top - SNH)
+    # the lip really is on the lid, where it should be
+    assert lid_shape.isInside(gpt(ax, s * (W_ - SNPLAY + SNLIP / 2), c, top - 0.1), 0.001, True), f"snap lip {nm} missing"
+    sl = []
+    n_sl = 24
+    for k in range(n_sl):
+        z1 = zl - k * L_ / n_sl
+        kk = (k + 1) / n_sl
+        bend = dfl * kk * kk * (3 - kk) / 2 + 0.1                 # worst (lowest) point of the slice
+        b = gbox(ax, s * (W_ - SNPLAY - SNT - bend), s * (W_ - SNPLAY - bend), c - w / 2, c + w / 2, z1 - L_ / n_sl, z1)
+        sl.append(box_solid(b))
+    arm = Part.makeCompound(sl)
+    for n in ("PCB", "Speaker", "Switch1", "Switch2", "Battery"):
+        v = arm.common(S[n]).Volume
+        hits += v >= 1e-3
+        msg.append(f"{'OK ' if v < 1e-3 else 'HIT'} snap arm {nm} bent {dfl:.2f} in vs {n}: {v:.3f} mm^3")
+    strains.append(f"{nm} {L_:.1f} long ~{150 * SNT * dfl / L_ ** 2:.1f}%")
+msg.append(f"lid snaps (lip {SNLIP}, bend {dfl:.2f}): {', '.join(strains)}")
+msg.append(f"case with lugs {S['Case'].BoundBox.XLength:.1f} x {S['Case'].BoundBox.YLength:.1f}; "
+           f"snap windows: {'; '.join(f'{nm} along-wall {c - w / 2 - 0.3:.2f}..{c + w / 2 + 0.3:.2f} z {top - SNH - 0.2:.2f}..{top + WIN_UP:.2f}' for nm, ax, s, c, w, top in SNAPS)}; "
+           f"LED window x {LEDX - LEDW / 2:.2f}..{LEDX + LEDW / 2:.2f} z {zt + 0.1:.2f}..{spk_bot - EXTRA - 0.1:.2f}")
+import MeshPart
+for n in ("Case", "Lid", "Cap_SOS", "Cap_Cancel"):
+    MeshPart.meshFromShape(Shape=S[n], LinearDeflection=0.02, AngularDeflection=0.2,
+                           Relative=False).write(f"{OUT}/safenet_{n.lower()}.stl")
+App.Console.PrintMessage("\n".join(msg) + "\n")
+print("\n".join(msg))
