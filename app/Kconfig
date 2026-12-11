@@ -152,7 +152,7 @@ config SN_NOT_WORN_PROMPT_S
 
 config SN_WEAR_STILL_S
 	int "Not worn only after the IMU has also been still this long (s)"
-	default 180
+	default 900
 	help
 	  The AT42QT1011 tracks drift only while it reads not touched, so brief
 	  drops on a weak electrode let it learn the wrist as "not worn"
@@ -161,6 +161,8 @@ config SN_WEAR_STILL_S
 	  says so AND the IMU (SN_WEAR_MOVE_MG / SN_WEAR_SHIFT_MG) has seen no
 	  motion for this long. Then the touch IC is power-cycled once, so it
 	  relearns "not worn" off the wrist. 0 = touch alone, as before.
+	  15 min: on PCB 92 (2026-12-09) touch read off on the wrist for 22 and
+	  45 min at a time, and 3 min of stillness in a movie said not worn.
 
 config SN_NOT_WORN_REPEAT_S
 	int "Repeat the not-worn prompt every this many seconds (0 = once)"
