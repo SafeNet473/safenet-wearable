@@ -40,6 +40,16 @@ enum ev_kind {
 	EV_GREEN = 13,      /* green pressed: tester's sync tap (any alarm state) */
 	EV_CANCEL = 14,     /* green cancelled an alarm; score = alarm state it left */
 	EV_LIVE = 15,       /* an alarm went live; score = 1 fall, 2 SOS */
+	/* Wear check, in the ADL ring (build with CONFIG_SN_EVLOG_ADL=n to keep them): */
+	EV_TOUCH_ON = 16,   /* touch IC output high; score = s it was off */
+	EV_TOUCH_OFF = 17,  /* touch IC output low; score = s it was on */
+	EV_WORN = 18,       /* reported worn; still_mg = s the IMU had been still */
+	EV_NOT_WORN = 19,   /* reported not worn; still_mg = s the IMU had been still */
+	EV_WEAR_RECAL = 20, /* touch IC power-cycled; score 1 = quiet (IMU), 0 = asked;
+			     * thr = 1 if it read touched after */
+	EV_MOTION = 21,     /* every 5 min: still_mg = stillest 10 s (max 0.5 s std, mg),
+			     * drop_cm = largest 0.5 s std, max_drop_cm = % of 0.5 s bins
+			     * moving, score = touch on, thr = worn */
 };
 
 /* Height around a classifier FALL, in cm from the first bin (up = positive):

@@ -48,6 +48,17 @@ void fall_task_hang_ref(int16_t out_mg[3], bool *calibrated);
  * one was dropped as a repeat. Any thread. */
 void fall_task_repeat_reset(void);
 
+/* Wear check backup: k_uptime_get_32() of the last 0.5 s bin in which the
+ * IMU saw motion (std of |a| over CONFIG_SN_WEAR_MOVE_MG, or a gravity shift
+ * over CONFIG_SN_WEAR_SHIFT_MG). A wrist is never that still; a table is.
+ * 0 until the first motion. Any thread. */
+uint32_t fall_task_last_motion_ms(void);
+
+/* Motion since the last call (for the event log): the stillest 10 s window
+ * (its largest 0.5 s std, mg), the largest 0.5 s std, and the % of 0.5 s bins
+ * that counted as moving. Any thread. */
+void fall_task_motion_take(uint16_t *stillest_mg, uint16_t *max_mg, uint8_t *moving_pct);
+
 /* Diagnostics: log the IMU's key registers next to the values set up. */
 void fall_task_imu_dump(void);
 

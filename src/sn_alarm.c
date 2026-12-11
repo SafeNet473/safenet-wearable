@@ -3,7 +3,8 @@
  *   SOS grace    SOS_PROMPT
  *   grace end    CALLING, then the call takes the speaker (CALLING_WAIT_MS at most)
  *   green        CANCELLED
- *   no voice     NO_VOICE (sn_alarm_no_voice(), from the root's reminder 16) */
+ *   no voice     NO_VOICE (sn_alarm_no_voice(), from the root's reminder 16)
+ *   no anchor    NO_ANCHOR (LIVE gave up: no anchor linked in SN_ALARM_RELINK_S) */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <hal/nrf_power.h>
@@ -234,6 +235,10 @@ static void relink_handler(struct k_work *w)
 	if (st == SN_ALARM_LIVE && sn_call_state() != SN_CALL_LIVE) {
 		LOG_WRN("no anchor came back in %d s", SN_ALARM_RELINK_S);
 		go_idle();
+		/* "I couldn't call for help. Sending a message through your phone."
+		 * The beacon already carried the alert, which the relay phone app
+		 * hears without any anchor. */
+		(void)sn_clips_play(SN_CLIP_NO_ANCHOR);
 	}
 	k_mutex_unlock(&lock);
 }

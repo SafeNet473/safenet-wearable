@@ -248,7 +248,9 @@ void event_log_dump(void)
 						    "FALL_NO_DROP", "IMU_MISSING", "BARO_DROP",
 						    "BARO_RISE", "BARO_STALL", "FALL_ARM_DOWN",
 						    "FALL_REPEAT", "IMU_STALL", "FALL_ARM_UP",
-						    "GREEN", "CANCEL", "LIVE"};
+						    "GREEN", "CANCEL", "LIVE", "TOUCH_ON",
+						    "TOUCH_OFF", "WORN", "NOT_WORN", "WEAR_RECAL",
+						    "MOTION"};
 
 	for (int r = 0; r < RING_COUNT; r++) {
 		uint32_t n = MIN(d.total[r], ring_len[r]);
@@ -455,7 +457,7 @@ void event_log_add_at(uint32_t t_ms, enum ev_kind kind, float score, float thres
 		      const float features[3], uint16_t still_std_mg, int16_t drop_cm,
 		      int16_t max_drop_cm, uint16_t trig_ago_ms)
 {
-	int r = kind == EV_ADL ? RING_ADL
+	int r = kind == EV_ADL || kind >= EV_TOUCH_ON ? RING_ADL
 		: kind == EV_BARO_DROP || kind == EV_BARO_RISE || kind == EV_BARO_STALL ? RING_BARO
 		: RING_FALL;
 
