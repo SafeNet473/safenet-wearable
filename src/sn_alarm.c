@@ -243,8 +243,36 @@ static void relink_handler(struct k_work *w)
 	k_mutex_unlock(&lock);
 }
 
-/* sn_call state changes, from the BT thread: only start work from here. */
+static void call_changed(enum sn_call_state cs);
+
+/* sn_call state changes come from the BT RX thread, which must never wait for
+ * our lock or the beacon's: their holders on the system work queue send HCI
+ * commands, whose answers wait behind the ISO and advertising data that only the
+ * RX thread drains. Seen as "command timeout" oopses 10 s after a CIS came up
+ * (2026-12-21). So hand the change to the system work queue, in order. */
+K_MSGQ_DEFINE(call_q, sizeof(uint8_t), 16, 1);
+
+static void call_handler(struct k_work *w)
+{
+	uint8_t cs;
+
+	while (k_msgq_get(&call_q, &cs, K_NO_WAIT) == 0) {
+		call_changed(cs);
+	}
+}
+static K_WORK_DEFINE(call_work, call_handler);
+
 static void on_call(enum sn_call_state cs)
+{
+	uint8_t v = cs;
+
+	if (k_msgq_put(&call_q, &v, K_NO_WAIT)) {
+		LOG_ERR("call state %d lost: queue full", cs);
+	}
+	k_work_submit(&call_work);
+}
+
+static void call_changed(enum sn_call_state cs)
 {
 	k_mutex_lock(&lock, K_FOREVER);
 	switch (cs) {

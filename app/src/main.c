@@ -40,6 +40,7 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_crash.h"
 #include "sn_prov.h"
 #include "safenet_proto.h"
 #include "sn_alarm.h"
@@ -874,6 +875,45 @@ static const struct sn_call_io io = {
 	.capture = audio_capture,
 };
 
+/* Test keys count only when they come alone. A host that opens the port with
+ * echo on (the Linux default after each plug-in) sends our own log back, and its
+ * letters then ran a test fall and overwrote the arm-hanging calibration
+ * (2026-12-21). A reader thread feeds the queue, so the gap can be timed. */
+#define KEY_ALONE_MS 60
+K_MSGQ_DEFINE(key_q, sizeof(char), 64, 1);
+
+static void key_reader(void *a, void *b, void *c)
+{
+	while (1) {
+		char ch = console_getchar();
+
+		(void)k_msgq_put(&key_q, &ch, K_FOREVER);
+	}
+}
+K_THREAD_DEFINE(key_rx, 1024, key_reader, NULL, NULL, NULL, 10, 0, K_TICKS_FOREVER);
+
+static int lone_key(void)
+{
+	char c, next;
+
+	while (1) {
+		bool alone = true;
+
+		k_msgq_get(&key_q, &c, K_FOREVER);
+		if (sn_prov_console_char(c)) {
+			continue; /* an "SN ..." provisioning line, not a test key */
+		}
+		while (k_msgq_get(&key_q, &next, K_MSEC(KEY_ALONE_MS)) == 0) {
+			if (!sn_prov_console_char(next) && next != '\r' && next != '\n') {
+				alone = false;
+			}
+		}
+		if (alone) {
+			return c;
+		}
+	}
+}
+
 int main(void)
 {
 	int err;
@@ -955,13 +995,10 @@ int main(void)
 	k_work_schedule(&scan_work, K_SECONDS(3)); /* after the USB console is up */
 
 	console_init();
+	k_thread_start(key_rx);
 	while (1) {
-		int c = console_getchar();
+		int c = lone_key();
 		struct sn_call_stats st;
-
-		if (sn_prov_console_char(c)) {
-			continue; /* an "SN ..." provisioning line, not a test key */
-		}
 
 		switch (c) {
 		case 'r':
@@ -973,6 +1010,9 @@ int main(void)
 			sn_alarm_green_pressed();
 			break;
 		case 's': {
+#if defined(CONFIG_SN_CRASH_RECORD)
+			sn_crash_print();
+#endif
 			int8_t rssi, cdbm;
 			struct sn_iso_quality q;
 			int rerr;

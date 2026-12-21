@@ -51,6 +51,10 @@ if(CONFIG_SN_PERF_METRICS)
   target_sources(app PRIVATE ${W}/profile_metrics.c)
 endif()
 
+if(CONFIG_SN_CRASH_RECORD)
+  target_sources(app PRIVATE ${W}/sn_crash.c)
+endif()
+
 # Reminders from the root (src/sn_remind.h).
 if(CONFIG_SN_REMINDERS)
   target_sources(app PRIVATE ${W}/sn_remind.c)

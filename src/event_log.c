@@ -5,6 +5,7 @@
 #include <zephyr/logging/log.h>
 
 #include "event_log.h"
+#include "sn_call.h"
 
 LOG_MODULE_REGISTER(evlog, LOG_LEVEL_INF);
 
@@ -158,7 +159,14 @@ static void save_work_handler(struct k_work *work)
 	unsigned attempted_bytes = sizeof(copy) + sizeof(fall_copy) + sizeof(tilt_copy);
 	unsigned errors = 0;
 
-	ARG_UNUSED(work);
+	/* Not while a call link is up: writing and erasing flash takes radio time
+	 * from it. The events stay in RAM until the call ends. */
+	enum sn_call_state cs = sn_call_state();
+
+	if (cs == SN_CALL_PROBING || cs == SN_CALL_LIVE) {
+		k_work_reschedule(k_work_delayable_from_work(work), K_SECONDS(5));
+		return;
+	}
 	k_mutex_lock(&lock, K_FOREVER);
 	copy = log_data;
 	fall_copy = fall_data;

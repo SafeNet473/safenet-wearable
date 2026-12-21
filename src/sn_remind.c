@@ -280,7 +280,12 @@ static void mode_handler(struct k_work *w)
 	enum mode m = M_IDLE;
 	int err;
 
-	if (sn_call_state() == SN_CALL_LIVE) {
+	enum sn_call_state cs = sn_call_state();
+
+	if (cs == SN_CALL_LIVE || cs == SN_CALL_PROBING) {
+		/* A link is up: the continuous scan takes radio time from it and,
+		 * on LE 1M, starved it until both ends dropped it (2026-12-21).
+		 * NO_VOICE comes only once no anchor holds a link. */
 		m = M_OFF;
 	} else if (sn_alarm_state() != SN_ALARM_IDLE) {
 		m = M_ALARM;
