@@ -298,17 +298,25 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	conn_ref = NULL;
 	cis_up = false;
 	LOG_INF("anchor disconnected: 0x%02x", reason);
+
+	enum sn_call_state next = SN_CALL_LOST;
+
 	if (test_drop) {
-		test_drop = false;
-		set_state(SN_CALL_LOST); /* the 'x' test: act as if the radio dropped */
+		test_drop = false; /* the 'x' test: act as if the radio dropped */
 	} else if (reason == SN_VOICE_DISC_ENDED) {
-		set_state(SN_CALL_ENDED);
+		next = SN_CALL_ENDED;
 	} else if (reason == SN_VOICE_DISC_MOVING) {
-		set_state(SN_CALL_MOVING);
+		next = SN_CALL_MOVING;
 	} else if (reason == BT_HCI_ERR_LOCALHOST_TERM_CONN) {
-		set_state(SN_CALL_IDLE); /* we hung up: sn_call_reset() */
-	} else {
-		set_state(SN_CALL_LOST);
+		next = SN_CALL_IDLE; /* we hung up: sn_call_reset() */
+	}
+	/* Report every disconnect, also LOST after LOST: each connection stopped
+	 * the beacon, and only this callback starts it again (sn_alarm.c). An
+	 * anchor's second failed attempt used to leave the wearable silent. */
+	state = next;
+	LOG_INF("call state %d", next);
+	if (state_cb) {
+		state_cb(next);
 	}
 }
 

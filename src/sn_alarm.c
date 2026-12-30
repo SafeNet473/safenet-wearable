@@ -315,6 +315,14 @@ static void call_changed(enum sn_call_state cs)
 	default:
 		break;
 	}
+	/* A connection stops the beacon. If it goes again before it became a call
+	 * (weak link, a REMOTE_CALL build called from far away), no alarm runs that
+	 * would bring the beacon back: wearable 92 stayed silent (2026-12-29). */
+	if (st == SN_ALARM_IDLE && cs != SN_CALL_PROBING && cs != SN_CALL_LIVE) {
+		sn_beacon_link(false);
+		sn_beacon_set_connectable(REMOTE_CALL && k_uptime_get() >= no_call_until);
+		sn_beacon_start();
+	}
 	k_mutex_unlock(&lock);
 }
 
