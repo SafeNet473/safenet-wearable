@@ -7,13 +7,21 @@
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/reboot.h>
 
 #include "safenet_proto.h"
+#include "sn_alarm.h"
 #include "sn_beacon.h"
 #include "sn_txpower.h"
 #include "sn_prov.h"
 
 LOG_MODULE_REGISTER(sn_beacon, LOG_LEVEL_INF);
+
+/* A dropped connection's slot normally comes back within a retry or two. */
+#define PLAIN_AFTER_MS   300
+#define PLAIN_RETRY_MS   1000
+#define RESTART_AFTER_MS 10000
+static int64_t refused_since; /* a connectable beacon has been refused since then */
 
 #define MS_TO_ADV(ms) ((ms) * 8 / 5) /* units of 0.625 ms */
 #define RETRY_MS      50
@@ -84,6 +92,7 @@ static void adv_handler(struct k_work *w)
 	struct bt_le_adv_param param = BT_LE_ADV_PARAM_INIT(
 		BT_LE_ADV_OPT_USE_IDENTITY | (conn_ok ? BT_LE_ADV_OPT_CONN : 0),
 		MS_TO_ADV(ms), MS_TO_ADV(ms) + 16, NULL);
+	bool plain = false; /* fell back to a beacon nobody can connect to */
 	int err = 0;
 	int8_t sel = 0;
 
@@ -92,6 +101,26 @@ static void adv_handler(struct k_work *w)
 	(void)bt_le_adv_stop();
 	if (on) {
 		err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
+		if (!conn_ok || !err) {
+			refused_since = 0;
+		} else if (!refused_since) {
+			refused_since = now;
+		} else if (now - refused_since >= PLAIN_AFTER_MS) {
+			/* The only connection slot never came back (-ENOMEM, wearable 92 on
+			 * 2026-12-21 and 2026-12-29: silent for good, also for an SOS).
+			 * Alerts need no connection, so send them without; a call can't be
+			 * made until the slot is free. */
+			if (now - refused_since >= RESTART_AFTER_MS &&
+			    sn_alarm_state() == SN_ALARM_IDLE) {
+				LOG_ERR("connection slot lost (%d): restarting", err);
+				k_msleep(200); /* let the log out */
+				sys_reboot(SYS_REBOOT_COLD);
+			}
+			param.options &= ~BT_LE_ADV_OPT_CONN;
+			err = bt_le_adv_start(&param, ad, n_ad, NULL, 0);
+			conn_ok = false;
+			plain = !err;
+		}
 		if (err) {
 			/* Typically the last connection isn't freed yet, which takes
 			 * a retry or two. Say so once it lasts: a silent retry loop
@@ -111,11 +140,14 @@ static void adv_handler(struct k_work *w)
 				failing_logged = false;
 			}
 			(void)sn_txp_adv(adv_dbm, &sel);
-			if (fast) {
+			if (plain) { /* try for a connectable one again soon */
+				k_work_reschedule(&adv_work, K_MSEC(PLAIN_RETRY_MS));
+			} else if (fast) {
 				k_work_reschedule(&adv_work, K_MSEC(fast_until - now + 1));
 			}
 		}
 	} else {
+		refused_since = 0;
 		failing_since = 0; /* meant to be off: not a failure */
 		failing_logged = false;
 	}
